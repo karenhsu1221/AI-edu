@@ -98,7 +98,7 @@
       if (!who) return;
       el = document.createElement('span');
       el.id = 'sync';
-      el.style.marginLeft = '8px';
+      el.style.marginRight = '14px';
       who.prepend(el);
     }
     if (!outbox.length) { el.textContent = '☁ 紀錄已上傳'; el.style.color = '#2a8a4a'; }
