@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AI 原理教學平台</title>
+<link rel="stylesheet" href="css/style.css" />
+<style>
+  .modules { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; padding: 16px 32px 32px; max-width: 1240px; margin: 0 auto; }
+  .modules a { color: inherit; text-decoration: none; }
+  .modules .card { height: 100%; border-top: 4px solid var(--accent); transition: transform .15s; }
+  .modules a:hover .card { transform: translateY(-2px); }
+  .modules h2 { font-size: 18px; }
+  .modules p { margin: 0; color: var(--muted); font-size: 14px; }
+  @media (max-width: 860px) { .modules { padding: 12px 16px 24px; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <div>
+    <div class="eyebrow">AI 原理教學</div>
+    <h1>選擇今天的實驗</h1>
+  </div>
+</header>
+<main class="modules">
+  <a href="modules/knn.html"><div class="card"><h2>kNN 分類實驗室</h2><p>這隻企鵝是哪一種？用最近的鄰居投票，認識分類、特徵和過度擬合。</p></div></a>
+  <a href="modules/cifar.html"><div class="card"><h2>圖片分類實驗室</h2><p>電腦認得出貓和狗嗎？親手訓練神經網路，觀察訓練曲線，再用自己的照片測試。</p></div></a>
+</main>
+<footer class="foot">所有運算都在你的瀏覽器裡進行，不需要安裝任何軟體。</footer>
+</body>
+</html>

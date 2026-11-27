@@ -1,0 +1,624 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>圖片分類實驗室</title>
+<link rel="stylesheet" href="../css/style.css" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+<script src="../js/logger.js"></script>
+<style>
+  .classes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+  .cls { border: 1px solid var(--line); border-radius: 10px; padding: 8px; background: #fbfaf7; }
+  .cls-name { font-weight: 700; font-size: 15px; }
+  .cls-name small { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: 4px; }
+  .cls canvas { width: 100%; height: auto; display: block; image-rendering: pixelated; border-radius: 4px; margin-top: 4px; cursor: zoom-in; }
+  .zoom { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 20px; align-items: center; margin-top: 14px; border-top: 1px solid var(--line); padding-top: 14px; }
+  .zoom figure { margin: 0; text-align: center; font-size: 12px; color: var(--muted); }
+  .zoom canvas { display: block; image-rendering: pixelated; margin: 0 auto 4px; }
+  #zoomBig { width: 256px; height: 256px; cursor: crosshair; }
+  #zoomReal { width: 32px; height: 32px; }
+  .pix { font-size: 14px; }
+  .pix b { font-variant-numeric: tabular-nums; }
+  .swatch { display: inline-block; width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--line); vertical-align: -2px; margin-right: 6px; }
+  .curves { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .curves h3 { margin: 0; font-size: 14px; }
+  .curves svg { width: 100%; height: auto; display: block; }
+  .legend i.train { border-radius: 0; height: 0; width: 16px; border-top: 2.5px dashed #7a7a7a; background: none; vertical-align: 3px; }
+  .legend i.test { border-radius: 0; height: 0; width: 16px; border-top: 2.5px solid var(--accent); background: none; vertical-align: 3px; }
+  .legend i.best { border-radius: 0; height: 12px; width: 0; border-left: 2px dashed #d62828; background: none; vertical-align: -1px; }
+  .progress { height: 8px; background: #efede7; border-radius: 4px; overflow: hidden; margin-top: 10px; }
+  .progress i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .1s; }
+  .status { font-size: 13px; color: var(--muted); margin-top: 6px; min-height: 21px; }
+  .coach { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+  .coach-title { font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+  .tip { border-left: 4px solid var(--accent); background: #f1f5fc; border-radius: 0 8px 8px 0; padding: 8px 12px; font-size: 14px; }
+  .tip.warn { border-color: #d62828; background: #fdf1f1; }
+  .tip.good { border-color: #2a8a4a; background: #eff8f2; }
+  .tip.empty { border-color: var(--line); background: #fbfaf7; color: var(--muted); }
+  .seg { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+  .seg label { margin: 0; display: flex; gap: 8px; align-items: flex-start; border: 1px solid var(--line); border-radius: 8px; padding: 8px; cursor: pointer; font-size: 14px; }
+  .seg label:has(input:checked) { border-color: var(--accent); background: #f1f5fc; }
+  .seg small { display: block; color: var(--muted); font-size: 12px; }
+  .btnrow { display: flex; gap: 8px; align-items: center; }
+  .btnrow button { margin-top: 12px; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.ghost.stop { margin: 12px 0 0; padding: 6px 14px; }
+  table.runs { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .runs th, .runs td { text-align: left; padding: 4px 4px; border-bottom: 1px solid var(--line); }
+  .runs th { color: var(--muted); font-weight: 400; }
+  .runs td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .confuse { font-size: 13px; margin: 10px 0 0; padding-left: 18px; }
+  .testgrid { display: grid; grid-template-columns: 240px 170px minmax(0, 1fr); gap: 20px; align-items: start; }
+  .drop { border: 2px dashed #c9c6bd; border-radius: 12px; padding: 18px 12px; text-align: center; font-size: 14px; color: var(--muted); cursor: pointer; }
+  .drop.over { border-color: var(--accent); background: #f1f5fc; }
+  .drop b { color: var(--accent); }
+  .drop input { display: none; }
+  .orig { margin-top: 10px; max-width: 100%; max-height: 200px; border-radius: 8px; display: none; }
+  .small32 figure { margin: 0; text-align: center; font-size: 12px; color: var(--muted); }
+  #in32 { width: 160px; height: 160px; image-rendering: pixelated; border-radius: 6px; background: #efede7; display: block; margin-bottom: 4px; }
+  .probs .vote { grid-template-columns: 128px 1fr 36px; }
+  .probs .vote.is-top span { font-weight: 700; }
+  .probs .vote.truth span::after { content: ' ✓'; color: #2a8a4a; font-weight: 700; }
+  .verdict { font-size: 22px; font-weight: 700; margin-bottom: 6px; line-height: 1.3; }
+  .verdict small { display: block; font-size: 13px; color: var(--muted); font-weight: 400; }
+  .verdict .ok { color: #2a8a4a; }
+  .verdict .ng { color: #d62828; }
+  .loading { position: fixed; inset: 0; background: rgba(246, 245, 241, .92); display: grid; place-items: center; z-index: 5; font-size: 16px; text-align: center; padding: 16px; }
+  @media (max-width: 1000px) {
+    .classes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .testgrid { grid-template-columns: 1fr 1fr; }
+    .testgrid .probs { grid-column: 1 / -1; }
+  }
+  @media (max-width: 640px) {
+    .classes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .curves, .testgrid { grid-template-columns: 1fr; }
+    .zoom { grid-template-columns: 1fr; }
+    #zoomBig { width: 100%; max-width: 256px; height: auto; }
+  }
+</style>
+</head>
+<body>
+<div class="loading" id="loading">正在下載 6,000 張圖片與 AI 工具（約 13 MB），第一次開啟需要幾秒鐘……</div>
+
+<header class="top">
+  <div>
+    <div class="eyebrow">影像分類 Image Classification · 神經網路</div>
+    <h1>圖片分類實驗室：電腦認得出貓和狗嗎？</h1>
+  </div>
+  <div class="who">代碼 <b id="who">—</b> <button id="dl" class="ghost">下載紀錄</button></div>
+</header>
+
+<main class="layout">
+  <section class="card wide">
+    <h2>① 認識資料：CIFAR-10</h2>
+    <p class="hint intro-lead">CIFAR-10 是研究人員整理的公開圖片集，共有 10 類。這裡挑出 <b>5,000 張當訓練資料</b>（每類 500 張）、<b>1,000 張當測試資料</b>（每類 100 張）。測試資料不會拿來訓練，專門用來檢查模型有沒有真的學會。<b>點任何一張小圖</b>可以放大來看。</p>
+    <div class="classes" id="classes"></div>
+    <div class="zoom">
+      <figure><canvas id="zoomReal" width="32" height="32"></canvas>實際大小</figure>
+      <figure><canvas id="zoomBig" width="256" height="256"></canvas>放大 8 倍</figure>
+      <div>
+        <p class="pix" id="pix">把滑鼠移到右邊放大的圖上，看看每一個點是由哪些數字組成。</p>
+        <p class="hint">每張圖只有 32 × 32 = 1,024 個點，每個點有紅（R）、綠（G）、藍（B）3 個數字（0～255）。所以對電腦來說，一張圖其實就是 <b>3,072 個數字</b>。模型要從這些數字裡找出規律，判斷這是哪一類。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>② 訓練過程</h2>
+    <div class="curves">
+      <div><h3>準確率 Accuracy（越高越好）</h3><svg id="accChart"></svg></div>
+      <div><h3>損失 Loss（錯誤程度，越低越好）</h3><svg id="lossChart"></svg></div>
+    </div>
+    <div class="legend"><span><i class="train"></i>訓練資料 train</span><span><i class="test"></i>測試資料 test</span><span><i class="best"></i>測試 Loss 最低點</span></div>
+    <div class="progress"><i id="bar"></i></div>
+    <div class="status" id="status">按右邊的「開始訓練」。</div>
+    <div class="coach">
+      <div class="coach-title">💡 助教提示</div>
+      <div id="tips"><div class="tip empty">開始訓練後，這裡會依照你的訓練結果出現說明。</div></div>
+    </div>
+  </section>
+
+  <aside class="side">
+    <div class="card">
+      <h2>訓練設定</h2>
+      <div class="note-label" style="font-size:14px">選擇模型</div>
+      <div class="seg">
+        <label><input type="radio" name="model" value="mlp" checked /><span>簡單神經網路<small>和論文 Fig. 6 類似：把 3,072 個數字攤平直接計算</small></span></label>
+        <label><input type="radio" name="model" value="cnn" /><span>卷積神經網路 CNN<small>會先找出邊緣、形狀等局部特徵，再做判斷</small></span></label>
+      </div>
+      <label style="margin-top:12px">訓練幾遍（epoch）</label>
+      <div class="krow"><input type="range" id="epochs" min="1" max="50" value="20" /><span class="kval" id="epochsVal">20</span></div>
+      <label class="check"><input type="checkbox" id="dropout" /> 加入 Dropout：訓練時隨機關掉一半的神經元，讓模型不容易死背</label>
+      <div class="btnrow"><button id="train" disabled>開始訓練</button><button id="stop" class="ghost stop" disabled>停止</button></div>
+    </div>
+
+    <div class="card">
+      <h2>目前結果</h2>
+      <div class="acc" style="margin-top:0;border-top:0;padding-top:0">
+        <div><span>訓練準確率</span><b id="accTrain">—</b></div>
+        <div><span>測試準確率</span><b id="accTest">—</b></div>
+      </div>
+      <p class="hint" id="bestNote">亂猜的準確率是 10%（10 類選 1）。</p>
+      <div id="confuse"></div>
+    </div>
+
+    <div class="card">
+      <h2>實驗紀錄</h2>
+      <div id="runs"><p class="hint" style="margin:0">每次訓練完成都會記在這裡，方便比較。</p></div>
+    </div>
+  </aside>
+
+  <section class="card wide">
+    <h2>③ 測試：模型認得你的照片嗎？</h2>
+    <div class="testgrid">
+      <div>
+        <label class="drop" id="drop"><input type="file" id="file" accept="image/*" /><b>上傳照片</b>或把照片拖到這裡<br /><small>最好選這 10 類之一，主體大一點、置中</small></label>
+        <button id="randomTest" disabled>從測試資料隨機抽一張</button>
+        <img id="orig" class="orig" alt="上傳的原始照片" />
+      </div>
+      <div class="small32">
+        <figure><canvas id="in32" width="32" height="32"></canvas>模型實際看到的樣子（32 × 32）</figure>
+      </div>
+      <div class="probs">
+        <div class="verdict" id="verdict"><small>先在 ② 訓練模型，再來這裡測試。</small></div>
+        <div id="probs"></div>
+        <div id="predTip"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card wide">
+    <h2>任務</h2>
+    <ol class="tasks">
+      <li>用「簡單神經網路」訓練 30 遍。測試 Loss 大約在第幾遍最低？之後訓練 Loss 和測試 Loss 各發生了什麼事？</li>
+      <li>換成「CNN」訓練一次，在實驗紀錄裡比較兩種模型的最高測試準確率。你覺得 CNN 為什麼比較準？</li>
+      <li>CNN 打開「Dropout」再訓練一次。過度擬合的情況有沒有改善？</li>
+      <li>從測試資料抽 10 張，記錄模型猜錯哪幾張、被猜成什麼。哪兩類最容易搞混？為什麼？</li>
+      <li>上傳一張不屬於這 10 類的照片（例如你的自拍），模型會怎麼回答？這說明了模型的什麼限制？</li>
+    </ol>
+    <label class="note-label" for="note">寫下你的觀察</label>
+    <textarea id="note" rows="4" placeholder="例如：簡單神經網路在第 12 遍時測試 Loss 最低，之後……"></textarea>
+    <button id="saveNote">儲存觀察</button> <span id="saved" class="hint"></span>
+  </section>
+</main>
+
+<footer class="foot">資料來源：CIFAR-10（Krizhevsky, 2009），本頁使用其中 6,000 張。所有訓練與預測都在你的瀏覽器裡進行，上傳的照片不會傳到任何地方。</footer>
+
+<script>
+const CLASSES = ['airplane', 'automobile', 'bird', 'cat', 'deer', 'dog', 'frog', 'horse', 'ship', 'truck'];
+const ZH = { airplane: '飛機', automobile: '汽車', bird: '鳥', cat: '貓', deer: '鹿', dog: '狗', frog: '青蛙', horse: '馬', ship: '船', truck: '卡車' };
+const TRAIN_COLOR = '#7a7a7a', TEST_COLOR = '#1f5fbf', BEST_COLOR = '#d62828';
+const $ = (id) => document.getElementById(id);
+const pct = (v) => (v * 100).toFixed(1) + '%';
+const zh = (i) => ZH[CLASSES[i]];
+
+let meta, trainImg, testImg;      // 原始資料
+let xTrain, yTrain, xTest, yTest; // tensor
+let model = null, training = false, hist = [], runs = [], shown = new Set(), firstUpload = true;
+let current = null;               // 目前測試中的圖片 {pixels: Float32Array, truth}
+
+// ---------- 載入資料 ----------
+function loadImage(src) {
+  return new Promise((ok, fail) => { const im = new Image(); im.onload = () => ok(im); im.onerror = fail; im.src = src; });
+}
+// 把拼圖切回一張張 32×32，轉成 0～1 的數字
+function toTensor(img, count, cols) {
+  const c = document.createElement('canvas');
+  c.width = img.width; c.height = img.height;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0);
+  const all = ctx.getImageData(0, 0, img.width, img.height).data;
+  const out = new Float32Array(count * 3072);
+  for (let i = 0; i < count; i++) {
+    const ox = (i % cols) * 32, oy = Math.floor(i / cols) * 32;
+    for (let y = 0; y < 32; y++) {
+      for (let x = 0; x < 32; x++) {
+        const s = ((oy + y) * img.width + ox + x) * 4, d = i * 3072 + (y * 32 + x) * 3;
+        out[d] = all[s] / 255; out[d + 1] = all[s + 1] / 255; out[d + 2] = all[s + 2] / 255;
+      }
+    }
+  }
+  return tf.tensor4d(out, [count, 32, 32, 3]);
+}
+function tile(img, i, cols) { return [(i % cols) * 32, Math.floor(i / cols) * 32]; }
+
+// ---------- ① 資料展示 ----------
+const SHOW = 6; // 每類顯示 6 張（3 × 2）
+function drawClasses() {
+  const labels = meta.train.labels;
+  $('classes').innerHTML = CLASSES.map((c, k) =>
+    `<div class="cls"><div class="cls-name">${ZH[c]}<small>${c}</small></div><canvas data-k="${k}" width="${3 * 32}" height="${2 * 32}"></canvas></div>`).join('');
+  $('classes').querySelectorAll('canvas').forEach((cv) => {
+    const k = +cv.dataset.k;
+    const idx = labels.map((l, i) => (l === k ? i : -1)).filter((i) => i >= 0).slice(0, SHOW);
+    const ctx = cv.getContext('2d');
+    idx.forEach((i, n) => {
+      const [sx, sy] = tile(trainImg, i, meta.cols);
+      ctx.drawImage(trainImg, sx, sy, 32, 32, (n % 3) * 32, Math.floor(n / 3) * 32, 32, 32);
+    });
+    cv.addEventListener('click', (e) => {
+      const r = cv.getBoundingClientRect();
+      const n = Math.floor(((e.clientY - r.top) / r.height) * 2) * 3 + Math.floor(((e.clientX - r.left) / r.width) * 3);
+      if (idx[n] != null) { zoomTo(idx[n]); Logger.log('zoom_sample', { cls: CLASSES[k] }); }
+    });
+  });
+  zoomTo(labels.indexOf(3)); // 預設放大一隻貓
+}
+let zoomData = null;
+function zoomTo(i) {
+  const [sx, sy] = tile(trainImg, i, meta.cols);
+  const real = $('zoomReal').getContext('2d', { willReadFrequently: true });
+  real.drawImage(trainImg, sx, sy, 32, 32, 0, 0, 32, 32);
+  zoomData = real.getImageData(0, 0, 32, 32).data;
+  const big = $('zoomBig').getContext('2d');
+  big.imageSmoothingEnabled = false;
+  big.drawImage($('zoomReal'), 0, 0, 256, 256);
+  big.strokeStyle = 'rgba(255,255,255,.18)';
+  big.lineWidth = 1;
+  for (let p = 0; p <= 32; p++) {
+    big.beginPath(); big.moveTo(p * 8 + .5, 0); big.lineTo(p * 8 + .5, 256); big.stroke();
+    big.beginPath(); big.moveTo(0, p * 8 + .5); big.lineTo(256, p * 8 + .5); big.stroke();
+  }
+  $('pix').innerHTML = `這是一張「<b>${zh(meta.train.labels[i])}</b>」。把滑鼠移到右邊放大的圖上，看看每一個點是由哪些數字組成。`;
+  $('pix').dataset.cls = zh(meta.train.labels[i]);
+}
+$('zoomBig').addEventListener('mousemove', (e) => {
+  if (!zoomData) return;
+  const r = e.target.getBoundingClientRect();
+  const x = Math.min(31, Math.floor(((e.clientX - r.left) / r.width) * 32));
+  const y = Math.min(31, Math.floor(((e.clientY - r.top) / r.height) * 32));
+  const p = (y * 32 + x) * 4, [R, G, B] = [zoomData[p], zoomData[p + 1], zoomData[p + 2]];
+  $('pix').innerHTML = `這是一張「<b>${$('pix').dataset.cls}</b>」。第 ${x + 1} 欄、第 ${y + 1} 列的點：<br><span class="swatch" style="background:rgb(${R},${G},${B})"></span>` +
+    `<b style="color:#c0392b">R ${R}</b>　<b style="color:#2a8a4a">G ${G}</b>　<b style="color:#1f5fbf">B ${B}</b>`;
+});
+
+// ---------- ② 訓練曲線 ----------
+function makeChart(id, key, isAcc) {
+  const W = 440, H = 240, M = { l: 50, r: 14, t: 14, b: 36 };
+  const IW = W - M.l - M.r, IH = H - M.t - M.b;
+  const svg = d3.select('#' + id).attr('viewBox', `0 0 ${W} ${H}`);
+  const g = svg.append('g').attr('transform', `translate(${M.l},${M.t})`);
+  const gx = g.append('g').attr('class', 'axis').attr('transform', `translate(0,${IH})`);
+  const gy = g.append('g').attr('class', 'axis');
+  g.append('text').attr('class', 'axis-label').attr('x', IW / 2).attr('y', IH + 32).attr('text-anchor', 'middle').text('訓練第幾遍（epoch）');
+  const best = g.append('g').style('display', 'none');
+  best.append('line').attr('y1', 0).attr('y2', IH).attr('stroke', BEST_COLOR).attr('stroke-dasharray', '4 3').attr('stroke-width', 1.6);
+  const pTrain = g.append('path').attr('fill', 'none').attr('stroke', TRAIN_COLOR).attr('stroke-width', 2.2).attr('stroke-dasharray', '5 4');
+  const pTest = g.append('path').attr('fill', 'none').attr('stroke', TEST_COLOR).attr('stroke-width', 2.4);
+  const dots = g.append('g');
+  return {
+    update(h, total, bestEp) {
+      const x = d3.scaleLinear().domain([1, Math.max(2, total)]).range([0, IW]);
+      let y;
+      if (isAcc) {
+        const hi = d3.max(h, (d) => Math.max(d.acc, d.val_acc)) || 0.5;
+        y = d3.scaleLinear().domain([0, Math.min(1, Math.max(0.3, Math.ceil(hi * 10 + 0.5) / 10))]).range([IH, 0]);
+      } else {
+        const lo = d3.min(h, (d) => Math.min(d.loss, d.val_loss)) ?? 1.5, hi = d3.max(h, (d) => Math.max(d.loss, d.val_loss)) ?? 2.4;
+        const pad = Math.max(0.05, (hi - lo) * 0.08);
+        y = d3.scaleLinear().domain([Math.max(0, lo - pad), hi + pad]).range([IH, 0]);
+      }
+      gx.call(d3.axisBottom(x).ticks(Math.min(10, total)).tickFormat(d3.format('d')));
+      gy.call(d3.axisLeft(y).ticks(5).tickFormat(isAcc ? d3.format('.0%') : d3.format('.2f')));
+      const line = (k) => d3.line().x((d) => x(d.epoch)).y((d) => y(d[k]));
+      pTrain.datum(h).attr('d', line(key));
+      pTest.datum(h).attr('d', line('val_' + key));
+      const last = h.at(-1);
+      dots.selectAll('circle').data(last ? [['', TRAIN_COLOR], ['val_', TEST_COLOR]] : []).join('circle')
+        .attr('r', 3.5).attr('fill', (d) => d[1]).attr('cx', x(last?.epoch)).attr('cy', (d) => y(last[d[0] + key]));
+      if (bestEp) best.style('display', null).attr('transform', `translate(${x(bestEp)},0)`);
+      else best.style('display', 'none');
+    },
+  };
+}
+const accChart = makeChart('accChart', 'acc', true);
+const lossChart = makeChart('lossChart', 'loss', false);
+
+// ---------- 助教提示（依規則觸發，不需連網） ----------
+function tip(id, html, kind = '') {
+  if (shown.has(id)) return;
+  shown.add(id);
+  const box = $('tips');
+  box.querySelector('.empty')?.remove();
+  const el = document.createElement('div');
+  el.className = 'tip ' + kind;
+  el.innerHTML = html;
+  box.prepend(el);
+  while (box.children.length > 6) box.lastChild.remove();
+  Logger.log('coach_tip', { id });
+}
+
+// ---------- 建立模型 ----------
+function buildModel(type, dropout) {
+  const m = tf.sequential();
+  if (type === 'mlp') {
+    m.add(tf.layers.flatten({ inputShape: [32, 32, 3] }));
+    m.add(tf.layers.dense({ units: 256, activation: 'relu' }));
+    if (dropout) m.add(tf.layers.dropout({ rate: 0.5 }));
+    m.add(tf.layers.dense({ units: 10, activation: 'softmax' }));
+  } else {
+    m.add(tf.layers.conv2d({ inputShape: [32, 32, 3], filters: 16, kernelSize: 3, padding: 'same', activation: 'relu' }));
+    m.add(tf.layers.maxPooling2d({ poolSize: 2 }));
+    m.add(tf.layers.conv2d({ filters: 32, kernelSize: 3, padding: 'same', activation: 'relu' }));
+    m.add(tf.layers.maxPooling2d({ poolSize: 2 }));
+    m.add(tf.layers.flatten());
+    if (dropout) m.add(tf.layers.dropout({ rate: 0.5 }));
+    m.add(tf.layers.dense({ units: 64, activation: 'relu' }));
+    if (dropout) m.add(tf.layers.dropout({ rate: 0.5 }));
+    m.add(tf.layers.dense({ units: 10, activation: 'softmax' }));
+  }
+  m.compile({ optimizer: tf.train.adam(0.001), loss: 'categoricalCrossentropy', metrics: ['accuracy'] });
+  return m;
+}
+
+// 讓出時間給畫面更新。分頁在背景時 requestAnimationFrame 會暫停，改用 MessageChannel，訓練才不會停住
+function yieldUI() {
+  if (!document.hidden) return new Promise((r) => { requestAnimationFrame(() => r()); setTimeout(r, 100); });
+  return new Promise((r) => { const ch = new MessageChannel(); ch.port1.onmessage = () => r(); ch.port2.postMessage(0); });
+}
+
+function hasNaN(m) {
+  return m.getWeights().some((w) => w.dataSync().some(Number.isNaN));
+}
+
+const NAMES = { mlp: '簡單神經網路', cnn: 'CNN' };
+function bestEpoch(h) {
+  if (h.length < 3) return null;
+  return h.reduce((b, d) => (d.val_loss < b.val_loss ? d : b)).epoch;
+}
+
+// ---------- 訓練 ----------
+async function train() {
+  const type = document.querySelector('input[name=model]:checked').value;
+  const dropout = $('dropout').checked;
+  const epochs = +$('epochs').value;
+  const batches = Math.ceil(meta.train.count / 64);
+  if (model) model.dispose();
+  model = buildModel(type, dropout);
+  hist = [];
+  shown = new Set([...shown].filter((id) => id.startsWith('cmp') || id.startsWith('once')));
+  training = true;
+  setControls();
+  accChart.update([], epochs); lossChart.update([], epochs);
+  $('accTrain').textContent = '—'; $('accTest').textContent = '—'; $('confuse').innerHTML = '';
+  $('bestNote').textContent = '亂猜的準確率是 10%（10 類選 1）。';
+  Logger.log('train_start', { model: type, epochs, dropout });
+  tip('once-start', '模型開始學習了！<b>訓練一遍（1 個 epoch）</b>代表 5,000 張訓練圖片全部看過一次。每看完一遍，模型就會用 1,000 張測試圖片考一次試，畫在上面的圖上。');
+  const t0 = performance.now();
+  let tEpoch = performance.now();
+  let snapshot = model.getWeights().map((w) => w.clone()); // 上一遍的權重，數值出錯時用來還原
+
+  await model.fit(xTrain, yTrain, {
+    epochs, batchSize: 64, shuffle: true, validationData: [xTest, yTest], yieldEvery: 'never', // 由 yieldUI 自己讓出時間
+    callbacks: {
+      onBatchEnd: async (b) => {
+        const done = hist.length + (b + 1) / batches;
+        $('bar').style.width = (done / epochs) * 100 + '%';
+        if (b % 10 === 0) await yieldUI();
+      },
+      onEpochEnd: async (ep, logs) => {
+        const d = { epoch: ep + 1, acc: logs.acc ?? logs.accuracy, val_acc: logs.val_acc ?? logs.val_accuracy, loss: logs.loss, val_loss: logs.val_loss };
+        // 有些顯示晶片偶爾會算出 NaN（不是數字），權重一壞模型就只會猜同一類：還原上一遍並停止
+        if (!Number.isFinite(d.loss) || !Number.isFinite(d.val_loss) || hasNaN(model)) {
+          model.setWeights(snapshot);
+          model.stopTraining = true;
+          tip('nan', `⚠ 第 ${d.epoch} 遍時，這台電腦的顯示晶片算出了錯誤的數值，模型已自動還原到第 ${d.epoch - 1} 遍的狀態並停止訓練。可以直接用目前的模型測試，或重新訓練一次（這個錯誤是隨機發生的）。`, 'warn');
+          Logger.log('train_nan', { model: type, epoch: d.epoch });
+          return;
+        }
+        snapshot.forEach((t) => t.dispose());
+        snapshot = model.getWeights().map((w) => w.clone());
+        hist.push(d);
+        const per = (performance.now() - tEpoch) / 1000; tEpoch = performance.now();
+        const left = Math.round(per * (epochs - d.epoch));
+        $('status').textContent = `第 ${d.epoch} / ${epochs} 遍，這一遍花了 ${per.toFixed(1)} 秒` + (left > 0 ? `，大約還要 ${left} 秒` : '');
+        const be = bestEpoch(hist);
+        accChart.update(hist, epochs, be); lossChart.update(hist, epochs, be);
+        $('accTrain').textContent = pct(d.acc); $('accTest').textContent = pct(d.val_acc);
+        coachEpoch(d, be, type);
+        await yieldUI();
+      },
+    },
+  });
+
+  snapshot.forEach((t) => t.dispose());
+  training = false;
+  const sec = (performance.now() - t0) / 1000;
+  if (hist.length) await finish(type, dropout, epochs, sec);
+  setControls();
+}
+
+function coachEpoch(d, be, type) {
+  if (d.epoch === 1) {
+    if (d.val_acc > 0.15) tip('ep1', `第 1 遍結束，測試準確率 <b>${pct(d.val_acc)}</b>，已經比亂猜的 10% 好了，模型開始找到一些規律。`, 'good');
+    else tip('ep1', `第 1 遍結束，測試準確率 <b>${pct(d.val_acc)}</b>，跟亂猜（10%）差不多，模型還沒學到東西，再等幾遍看看。`);
+  }
+  // 測試 Loss 最低點之後連續 3 遍都比較高，而且訓練 Loss 還在下降 → 過度擬合
+  if (be && d.epoch - be >= 3) {
+    const min = hist[be - 1];
+    if (d.val_loss > min.val_loss * 1.04 && d.loss < min.loss) {
+      tip('overfit', `⚠ <b>過度擬合（overfitting）出現了！</b>測試 Loss 在<b>第 ${be} 遍</b>最低（紅色虛線），之後就沒有再降低，但訓練 Loss 還在一直下降。` +
+        `兩條線的差距越拉越大，代表模型開始「死背」那 5,000 張訓練圖片，而不是學到能用在新圖片上的規律。論文 Fig. 6 的曲線也是這樣。`, 'warn');
+    }
+  }
+  if (d.epoch >= 5 && d.acc - d.val_acc > 0.15) {
+    tip('gap', `訓練準確率（${pct(d.acc)}）比測試準確率（${pct(d.val_acc)}）高了 ${((d.acc - d.val_acc) * 100).toFixed(0)} 個百分點。就像考古題都會寫，換一份新考卷就不會了。`, 'warn');
+  }
+}
+
+async function finish(type, dropout, epochs, sec) {
+  const last = hist.at(-1);
+  const best = hist.reduce((b, d) => (d.val_acc > b.val_acc ? d : b));
+  const be = bestEpoch(hist);
+  $('status').textContent = `訓練完成，共 ${hist.length} 遍，花了 ${sec.toFixed(0)} 秒。現在可以到 ③ 測試照片。`;
+  $('bar').style.width = '100%';
+  $('bestNote').innerHTML = `測試準確率最高是<b>第 ${best.epoch} 遍的 ${pct(best.val_acc)}</b>。亂猜的準確率是 10%。`;
+
+  // 統計最常搞混的組合
+  const pred = tf.tidy(() => model.predict(xTest).argMax(-1).dataSync());
+  const truth = meta.test.labels;
+  const pairs = {};
+  truth.forEach((t, i) => { if (pred[i] !== t) { const k = t + '>' + pred[i]; pairs[k] = (pairs[k] || 0) + 1; } });
+  const top = Object.entries(pairs).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  $('confuse').innerHTML = `<div class="note-label" style="font-size:14px;margin-top:10px">最常搞混的組合（測試資料）</div><ol class="confuse">` +
+    top.map(([k, n]) => { const [t, p] = k.split('>').map(Number); return `<li>${zh(t)} 被猜成 ${zh(p)}：${n} 張</li>`; }).join('') + '</ol>';
+
+  runs.push({ n: runs.length + 1, type, dropout, epochs: hist.length, best: best.val_acc, last: last.val_acc });
+  $('runs').innerHTML = `<table class="runs"><tr><th>#</th><th>模型</th><th>遍數</th><th class="num">最高</th><th class="num">最後</th></tr>` +
+    runs.map((r) => `<tr><td>${r.n}</td><td>${NAMES[r.type]}${r.dropout ? '＋Dropout' : ''}</td><td>${r.epochs}</td><td class="num">${pct(r.best)}</td><td class="num">${pct(r.last)}</td></tr>`).join('') +
+    `</table><p class="hint">「最高」和「最後」都是測試準確率。</p>`;
+  Logger.log('train_end', { model: type, dropout, epochs: hist.length, bestEpoch: best.epoch, bestTestAcc: +best.val_acc.toFixed(4), lastTestAcc: +last.val_acc.toFixed(4), lastTrainAcc: +last.acc.toFixed(4), seconds: Math.round(sec) });
+
+  // 訓練結束後的建議
+  if (hist.length < 5) tip('short', `只訓練了 ${hist.length} 遍，曲線還看不出趨勢。試試看訓練 20～30 遍。`);
+  else if (type === 'mlp') tip('try-cnn', `簡單神經網路最高只到 ${pct(best.val_acc)}。它把圖片攤平成 3,072 個數字，看不出「耳朵」「輪子」這類形狀。試試換成 <b>CNN</b>，再到實驗紀錄比較。`);
+  else if (!dropout && be && be < hist.length - 2) tip('try-dropout', `CNN 在第 ${be} 遍之後也開始過度擬合了。試試打開 <b>Dropout</b> 再訓練一次，看看紅色虛線會不會往後移。`);
+  if (top.length && ['3>5', '5>3'].includes(top[0][0])) tip('catdog', `最常搞混的是<b>貓和狗</b>。在 32 × 32 的模糊小圖裡，牠們都是毛茸茸、有耳朵和眼睛的動物，連人都不一定分得出來。論文 Fig. 6 也把狗猜成了貓。`);
+
+  const mlp = runs.filter((r) => r.type === 'mlp'), cnn = runs.filter((r) => r.type === 'cnn');
+  if (mlp.length && cnn.length) {
+    const a = d3.max(mlp, (r) => r.best), b = d3.max(cnn, (r) => r.best);
+    tip('cmp-model', b > a
+      ? `比較實驗紀錄：CNN 最高 ${pct(b)}，簡單神經網路最高 ${pct(a)}，差了 ${((b - a) * 100).toFixed(0)} 個百分點。CNN 會一小塊一小塊地找特徵（邊緣 → 形狀 → 部位），所以比較擅長看圖片。`
+      : `比較實驗紀錄：這次 CNN（${pct(b)}）沒有比簡單神經網路（${pct(a)}）好。可能訓練遍數不夠，試試讓 CNN 多訓練幾遍。`, 'good');
+  }
+  const cd = cnn.filter((r) => r.dropout), cn = cnn.filter((r) => !r.dropout);
+  if (cd.length && cn.length) {
+    tip('cmp-dropout', `比較 Dropout：CNN 不加 Dropout 時「最後」的測試準確率是 ${pct(cn.at(-1).last)}，加了之後是 ${pct(cd.at(-1).last)}。Dropout 讓模型每次只能用一部分神經元，比較難死背，通常能讓測試準確率在後期掉得比較少。`, 'good');
+  }
+}
+
+$('stop').addEventListener('click', () => { if (model) model.stopTraining = true; $('status').textContent = '正在停止……'; Logger.log('train_stop', { epoch: hist.length }); });
+$('train').addEventListener('click', () => train().catch((e) => { training = false; setControls(); $('status').textContent = '訓練時發生錯誤：' + e.message; }));
+$('epochs').addEventListener('input', (e) => ($('epochsVal').textContent = e.target.value));
+function setControls() {
+  $('train').disabled = training || !xTrain;
+  $('stop').disabled = !training;
+  $('randomTest').disabled = training || !model || !hist.length;
+  document.querySelectorAll('input[name=model], #dropout, #epochs').forEach((el) => (el.disabled = training));
+}
+
+// ---------- ③ 測試 ----------
+// 先裁成正方形，再分幾次縮小到 32×32（一次縮太多會很粗糙）
+function to32(img) {
+  const s = Math.min(img.naturalWidth, img.naturalHeight);
+  let c = document.createElement('canvas'), size = s;
+  c.width = c.height = s;
+  c.getContext('2d').drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, 0, 0, s, s);
+  while (size / 2 >= 32) {
+    const n = document.createElement('canvas');
+    n.width = n.height = Math.floor(size / 2);
+    const ctx = n.getContext('2d'); ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(c, 0, 0, n.width, n.height);
+    c = n; size = n.width;
+  }
+  const out = $('in32').getContext('2d', { willReadFrequently: true });
+  out.imageSmoothingQuality = 'high';
+  out.drawImage(c, 0, 0, 32, 32);
+}
+function readIn32() {
+  const d = $('in32').getContext('2d', { willReadFrequently: true }).getImageData(0, 0, 32, 32).data;
+  const px = new Float32Array(3072);
+  for (let p = 0; p < 1024; p++) { px[p * 3] = d[p * 4] / 255; px[p * 3 + 1] = d[p * 4 + 1] / 255; px[p * 3 + 2] = d[p * 4 + 2] / 255; }
+  return px;
+}
+
+function predict(source, truth) {
+  if (!model || !hist.length) {
+    $('verdict').innerHTML = '<small>模型還沒訓練。請先到 ② 按「開始訓練」，訓練完再來測試。</small>';
+    $('probs').innerHTML = ''; $('predTip').innerHTML = '';
+    return;
+  }
+  const px = readIn32();
+  const p = tf.tidy(() => model.predict(tf.tensor4d(px, [1, 32, 32, 3])).dataSync());
+  const top = p.indexOf(Math.max(...p));
+  const order = [...p.keys()].sort((a, b) => p[b] - p[a]);
+  $('probs').innerHTML = CLASSES.map((c, i) =>
+    `<div class="vote${i === top ? ' is-top' : ''}${i === truth ? ' truth' : ''}"><span>${ZH[c]} <small style="color:var(--muted)">${c}</small></span><div class="bar"><i style="width:${p[i] * 100}%;background:${i === top ? 'var(--accent)' : '#b9b6ad'}"></i></div><b>${Math.round(p[i] * 100)}</b></div>`).join('') +
+    `<p class="hint">右邊的數字是模型認為「屬於這一類」的機率（%），10 類加起來是 100。機率最高的就是預測結果。${truth != null ? '打 ✓ 的是正確答案。' : ''}</p>`;
+
+  let v = `<small>模型猜這是</small>${zh(top)} <small>${CLASSES[top]}（${Math.round(p[top] * 100)}%）</small>`;
+  const tips = [];
+  if (truth != null) {
+    v += truth === top ? '<span class="ok" style="font-size:16px">✓ 猜對了</span>' : `<span class="ng" style="font-size:16px">✗ 猜錯了，正確答案是「${zh(truth)}」</span>`;
+    if (truth !== top) {
+      const rank = order.indexOf(truth) + 1;
+      tips.push(`正確答案「${zh(truth)}」排在第 ${rank} 名（${Math.round(p[truth] * 100)}%）。${rank <= 3 ? '模型其實有考慮到這個答案，只是不夠有把握。' : '模型幾乎沒想到是這一類。看看這張圖，哪裡容易讓它誤會？'}`);
+      if ([3, 5].includes(truth) && [3, 5].includes(top)) tips.push('貓和狗是 CIFAR-10 裡最容易搞混的一組，和論文 Fig. 6 的錯誤一樣。');
+    }
+  } else if (firstUpload) {
+    firstUpload = false;
+    tips.push('你的照片被裁成正方形，再縮成 32 × 32 了。看看中間那張圖，很多細節都不見了，這就是模型能看到的全部。');
+  }
+  if (p[top] < 0.4) tips.push(`模型很不確定：最高的「${zh(top)}」也只有 ${Math.round(p[top] * 100)}%，第二名是「${zh(order[1])}」（${Math.round(p[order[1]] * 100)}%）。`);
+  if (truth == null) tips.push('提醒：模型只認識這 10 類。就算給它看不屬於任何一類的東西，它也一定會從 10 類裡挑一個答案。');
+  $('verdict').innerHTML = v;
+  $('predTip').innerHTML = tips.map((t) => `<div class="tip" style="margin-top:8px">${t}</div>`).join('');
+  Logger.log('predict', { source, pred: CLASSES[top], prob: +p[top].toFixed(3), truth: truth != null ? CLASSES[truth] : null });
+}
+
+$('randomTest').addEventListener('click', () => {
+  const i = Math.floor(Math.random() * meta.test.count);
+  const [sx, sy] = tile(testImg, i, meta.cols);
+  const ctx = $('in32').getContext('2d', { willReadFrequently: true });
+  ctx.clearRect(0, 0, 32, 32);
+  ctx.drawImage(testImg, sx, sy, 32, 32, 0, 0, 32, 32);
+  $('orig').style.display = 'none';
+  predict('test_set', meta.test.labels[i]);
+});
+function handleFile(f) {
+  if (!f || !f.type.startsWith('image/')) return;
+  const url = URL.createObjectURL(f);
+  const img = $('orig');
+  img.onload = () => { to32(img); predict('upload', null); };
+  img.src = url;
+  img.style.display = 'block';
+}
+$('file').addEventListener('change', (e) => handleFile(e.target.files[0]));
+const drop = $('drop');
+drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); handleFile(e.dataTransfer.files[0]); });
+
+// ---------- 紀錄 ----------
+$('dl').addEventListener('click', () => Logger.download());
+$('saveNote').addEventListener('click', () => {
+  const text = $('note').value.trim();
+  if (!text) return;
+  Logger.log('note_submit', { text, runs: runs.map((r) => ({ model: r.type, dropout: r.dropout, epochs: r.epochs, best: +r.best.toFixed(4) })) });
+  $('saved').textContent = '已儲存';
+  setTimeout(() => ($('saved').textContent = ''), 2000);
+});
+
+// ---------- 啟動 ----------
+Logger.init('cifar', (code) => { $('who').textContent = code; });
+accChart.update([], +$('epochs').value); lossChart.update([], +$('epochs').value);
+(async () => {
+  try {
+    [meta, trainImg, testImg] = await Promise.all([
+      fetch('../data/cifar10-mini.json').then((r) => r.json()),
+      loadImage('../data/cifar10-train.png'),
+      loadImage('../data/cifar10-test.png'),
+    ]);
+    await tf.ready();
+    // 關掉 WebGL 的「打包運算」最佳化：速度差不多，但在部分 Intel 顯示晶片上可以減少訓練 CNN 時算出 NaN
+    tf.env().set('WEBGL_PACK', false);
+    xTrain = toTensor(trainImg, meta.train.count, meta.cols);
+    xTest = toTensor(testImg, meta.test.count, meta.cols);
+    yTrain = tf.oneHot(tf.tensor1d(meta.train.labels, 'int32'), 10).toFloat();
+    yTest = tf.oneHot(tf.tensor1d(meta.test.labels, 'int32'), 10).toFloat();
+    drawClasses();
+    $('loading').remove();
+    const gpu = tf.getBackend() === 'webgl';
+    $('status').innerHTML = gpu ? '資料準備好了，按右邊的「開始訓練」。（已啟用顯示卡加速）'
+      : '資料準備好了。⚠ 這台電腦無法使用顯示卡加速，訓練會比較慢，建議先選「簡單神經網路」、訓練 10 遍試試。';
+    setControls();
+  } catch (e) {
+    $('loading').innerHTML = '<p class="error">資料載入失敗，請確認網路連線後重新整理。<br><small>' + e.message + '</small></p>';
+  }
+})();
+</script>
+</body>
+</html>

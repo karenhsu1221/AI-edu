@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>kNN 分類實驗室</title>
+<link rel="stylesheet" href="../css/style.css" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<script src="../js/algorithms.js"></script>
+<script src="../js/penguins.js"></script>
+<script src="../js/logger.js"></script>
+</head>
+<body>
+<header class="top">
+  <div>
+    <div class="eyebrow">第 10 週 · 分類 Classification</div>
+    <h1>kNN 分類實驗室：這隻企鵝是哪一種？</h1>
+  </div>
+  <div class="who">代碼 <b id="who">—</b> <button id="dl" class="ghost">下載紀錄</button></div>
+</header>
+
+<main class="layout">
+  <section class="card wide">
+    <h2>先認識南極的三種企鵝</h2>
+    <p class="hint intro-lead">研究人員在南極帕默群島測量了 344 隻企鵝。光看嘴巴的長度和厚度，電腦能不能分出牠們是哪一種？</p>
+    <div class="species" id="species"></div>
+  </section>
+
+  <section class="card plot-card">
+    <div id="plot" class="plot"><canvas id="boundary"></canvas><svg id="svg"></svg></div>
+    <div class="legend" id="legend"></div>
+    <p class="hint">每隻小企鵝代表一隻真實測量過的企鵝。拖動黑色的 <b>新企鵝</b>，看牠找到哪幾個鄰居。彩色企鵝是訓練資料，白色企鵝是測試資料，<b style="color:#d62828">紅圈</b>代表模型猜錯的企鵝。</p>
+  </section>
+
+  <aside class="side">
+    <div class="card">
+      <h2>1. 選擇特徵</h2>
+      <label>X 軸 <select id="fx"></select></label>
+      <label>Y 軸 <select id="fy"></select></label>
+      <label class="check"><input type="checkbox" id="std" checked /> 特徵標準化（把不同單位換成同一把尺）</label>
+    </div>
+
+    <div class="card">
+      <h2>2. 設定 k 值</h2>
+      <div class="krow"><input type="range" id="k" min="1" max="25" value="5" /><span class="kval" id="kval">5</span></div>
+      <label class="check"><input type="checkbox" id="showB" checked /> 顯示分類邊界</label>
+      <label class="check"><input type="checkbox" id="showT" checked /> 顯示測試資料</label>
+    </div>
+
+    <div class="card result">
+      <h2>3. 預測結果</h2>
+      <div class="pred" id="pred">—</div>
+      <div id="votes" class="votes"></div>
+      <div class="acc">
+        <div><span>訓練集準確率</span><b id="accTrain">—</b></div>
+        <div><span>測試集準確率</span><b id="accTest">—</b></div>
+      </div>
+    </div>
+  </aside>
+
+  <section class="card wide">
+    <h2>k 值與準確率的關係</h2>
+    <p class="hint">訓練集準確率高、測試集卻比較低，代表模型把訓練資料「背」了下來（過擬合）；兩者都低則是欠擬合。</p>
+    <svg id="kchart"></svg>
+  </section>
+
+  <section class="card wide">
+    <h2>任務</h2>
+    <ol class="tasks">
+      <li>把 k 設成 1，看訓練集準確率是多少？為什麼會這樣？</li>
+      <li>換不同的 X 軸、Y 軸組合，哪一組最能分開三種企鵝？哪一組最差？</li>
+      <li>選「體重」當其中一個特徵，關掉「特徵標準化」，分類邊界發生了什麼事？為什麼？</li>
+    </ol>
+    <label class="note-label" for="note">寫下你的觀察</label>
+    <textarea id="note" rows="4" placeholder="例如：k=1 時訓練集是 100%，因為……"></textarea>
+    <button id="saveNote">儲存觀察</button> <span id="saved" class="hint"></span>
+  </section>
+</main>
+
+<footer class="foot">資料來源：Palmer Penguins（Horst, Hill &amp; Gorman, 2020），CC0 授權。</footer>
+
+<script>
+const DATA_URL = 'https://cdn.jsdelivr.net/npm/vega-datasets@2.8.0/data/penguins.json';
+const FEATURES = {
+  'Beak Length (mm)': '嘴長 (mm)',
+  'Beak Depth (mm)': '嘴深 (mm)',
+  'Flipper Length (mm)': '鰭長 (mm)',
+  'Body Mass (g)': '體重 (g)',
+};
+const LABEL = 'Species';
+const { SPECIES, COLOR, NAME, TRAIT } = Penguins;
+const GW = 15, GH = 17.7; // 小企鵝圖示大小
+
+const W = 620, H = 480, M = { l: 60, r: 16, t: 16, b: 50 };
+const IW = W - M.l - M.r, IH = H - M.t - M.b;
+
+const state = { fx: 'Beak Length (mm)', fy: 'Beak Depth (mm)', k: 5, std: true, showB: true, showT: true, q: null };
+let all = [], split, model, rowsTrain, rowsTest, x, y;
+
+const svg = d3.select('#svg').attr('viewBox', `0 0 ${W} ${H}`);
+svg.append('defs').html(Penguins.symbols());
+const canvas = document.getElementById('boundary');
+const g = svg.append('g').attr('transform', `translate(${M.l},${M.t})`);
+const gx = g.append('g').attr('class', 'axis').attr('transform', `translate(0,${IH})`);
+const gy = g.append('g').attr('class', 'axis');
+const xLabel = g.append('text').attr('class', 'axis-label').attr('x', IW / 2).attr('y', IH + 40).attr('text-anchor', 'middle');
+const yLabel = g.append('text').attr('class', 'axis-label').attr('transform', `translate(-44,${IH / 2}) rotate(-90)`).attr('text-anchor', 'middle');
+const gLinks = g.append('g');
+const gTrain = g.append('g');
+const gTest = g.append('g');
+const gWrong = g.append('g');
+const gRings = g.append('g');
+const gQuery = g.append('g').attr('class', 'query');
+
+// ---------- 介面初始化 ----------
+for (const id of ['fx', 'fy']) {
+  const sel = document.getElementById(id);
+  for (const [k, v] of Object.entries(FEATURES)) sel.add(new Option(v, k));
+}
+document.getElementById('fx').value = state.fx;
+document.getElementById('fy').value = state.fy;
+document.getElementById('legend').innerHTML =
+  SPECIES.map((s) => `<span>${Penguins.icon(s)}${NAME[s]}</span>`).join('') +
+  `<span>${Penguins.icon(null)}新企鵝</span>`;
+
+// 三種企鵝介紹卡：平均值由資料計算
+function drawSpeciesCards() {
+  const avg = (s, f) => d3.mean(all.filter((r) => r[LABEL] === s), (r) => r[f]);
+  document.getElementById('species').innerHTML = SPECIES.map((s) => `
+    <div class="sp" style="--c:${COLOR[s]}">
+      <div class="sp-art">${Penguins.art(s, 70)}</div>
+      <div>
+        <div class="sp-name">${NAME[s]} <small>${s}</small></div>
+        <p class="sp-trait">${TRAIT[s]}</p>
+        <div class="sp-stats">平均嘴長 <b>${avg(s, 'Beak Length (mm)').toFixed(1)}</b> mm · 嘴深 <b>${avg(s, 'Beak Depth (mm)').toFixed(1)}</b> mm<br>
+        鰭長 <b>${avg(s, 'Flipper Length (mm)').toFixed(0)}</b> mm · 體重 <b>${(avg(s, 'Body Mass (g)') / 1000).toFixed(1)}</b> kg</div>
+      </div>
+    </div>`).join('') + `
+    <div class="sp measure">
+      <div class="sp-name">怎麼測量？</div>
+      ${Penguins.measureArt()}
+      <p class="sp-trait">鰭長是翅膀（鰭狀肢）的長度，體重以公克計。</p>
+    </div>`;
+}
+
+function onFeature(e) {
+  state[e.target.id] = e.target.value;
+  state.q = null;
+  Logger.log('feature_change', { x: state.fx, y: state.fy });
+  rebuild();
+}
+document.getElementById('fx').addEventListener('change', onFeature);
+document.getElementById('fy').addEventListener('change', onFeature);
+document.getElementById('std').addEventListener('change', (e) => {
+  state.std = e.target.checked;
+  Logger.log('standardize_toggle', { on: state.std });
+  rebuild();
+});
+const kInput = document.getElementById('k');
+kInput.addEventListener('input', () => {
+  state.k = +kInput.value;
+  document.getElementById('kval').textContent = state.k;
+  update();
+});
+kInput.addEventListener('change', () => Logger.log('k_change', { k: state.k }));
+document.getElementById('showB').addEventListener('change', (e) => {
+  state.showB = e.target.checked;
+  Logger.log('boundary_toggle', { on: state.showB });
+  drawBoundary();
+});
+document.getElementById('showT').addEventListener('change', (e) => {
+  state.showT = e.target.checked;
+  Logger.log('test_toggle', { on: state.showT });
+  drawPoints();
+});
+document.getElementById('dl').addEventListener('click', () => Logger.download());
+document.getElementById('saveNote').addEventListener('click', () => {
+  const text = document.getElementById('note').value.trim();
+  if (!text) return;
+  Logger.log('note_submit', { text, k: state.k, x: state.fx, y: state.fy, std: state.std });
+  document.getElementById('saved').textContent = '已儲存';
+  setTimeout(() => (document.getElementById('saved').textContent = ''), 2000);
+});
+
+// ---------- 主要流程 ----------
+function rebuild() {
+  const ok = (r) => r[state.fx] != null && r[state.fy] != null && r[LABEL];
+  rowsTrain = split.train.filter(ok);
+  rowsTest = split.test.filter(ok);
+  model = ML.fitKNN(rowsTrain, [state.fx, state.fy], LABEL, state.std);
+
+  const valid = all.filter(ok);
+  const pad = (ext) => { const d = (ext[1] - ext[0]) * 0.06; return [ext[0] - d, ext[1] + d]; };
+  x = d3.scaleLinear().domain(pad(d3.extent(valid, (r) => r[state.fx]))).range([0, IW]);
+  y = d3.scaleLinear().domain(pad(d3.extent(valid, (r) => r[state.fy]))).range([IH, 0]);
+  if (!state.q) state.q = { x: d3.mean(x.domain()), y: d3.mean(y.domain()) };
+
+  gx.call(d3.axisBottom(x).ticks(8));
+  gy.call(d3.axisLeft(y).ticks(8));
+  xLabel.text(FEATURES[state.fx]);
+  yLabel.text(FEATURES[state.fy]);
+
+  drawPoints();
+  drawBoundary();
+  drawKChart();
+  update();
+}
+
+function predictRow(r) {
+  return ML.predictKNN(model, [r[state.fx], r[state.fy]], state.k).label;
+}
+
+function placeGlyph(sel) {
+  sel.attr('width', GW).attr('height', GH)
+    .attr('x', (r) => x(r[state.fx]) - GW / 2)
+    .attr('y', (r) => y(r[state.fy]) - GH / 2);
+}
+
+function drawPoints() {
+  gTrain.selectAll('use').data(rowsTrain).join('use')
+    .attr('href', (r) => `#pg-${r[LABEL]}`).call(placeGlyph);
+  const tests = state.showT ? rowsTest : [];
+  gTest.selectAll('use').data(tests).join('use')
+    .attr('href', (r) => `#pgt-${r[LABEL]}`).call(placeGlyph);
+  markWrong();
+}
+
+// 模型猜錯的測試企鵝畫上紅圈
+function markWrong() {
+  const wrong = state.showT ? rowsTest.filter((r) => predictRow(r) !== r[LABEL]) : [];
+  gWrong.selectAll('circle').data(wrong).join('circle')
+    .attr('cx', (r) => x(r[state.fx])).attr('cy', (r) => y(r[state.fy]))
+    .attr('r', 11).attr('fill', 'none').attr('stroke', '#d62828').attr('stroke-width', 2.2);
+}
+
+// 用格點逐一預測，畫出分類邊界
+function drawBoundary() {
+  if (!model) return; // 資料還沒載入
+  const box = document.getElementById('plot').getBoundingClientRect();
+  const scale = box.width / W;
+  canvas.style.left = M.l * scale + 'px';
+  canvas.style.top = M.t * scale + 'px';
+  canvas.style.width = IW * scale + 'px';
+  canvas.style.height = IH * scale + 'px';
+  const step = 5;
+  const cols = Math.ceil(IW / step), rows = Math.ceil(IH / step);
+  canvas.width = cols; canvas.height = rows;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, cols, rows);
+  if (!state.showB) return;
+  const img = ctx.createImageData(cols, rows);
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < cols; i++) {
+      const lab = ML.predictKNN(model, [x.invert((i + 0.5) * step), y.invert((j + 0.5) * step)], state.k).label;
+      const c = d3.color(COLOR[lab]);
+      const p = (j * cols + i) * 4;
+      img.data[p] = c.r; img.data[p + 1] = c.g; img.data[p + 2] = c.b; img.data[p + 3] = 48;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+function update() {
+  const q = state.q;
+  const res = ML.predictKNN(model, [q.x, q.y], state.k);
+
+  gLinks.selectAll('line').data(res.neighbors).join('line')
+    .attr('x1', x(q.x)).attr('y1', y(q.y))
+    .attr('x2', (n) => x(n.row[state.fx])).attr('y2', (n) => y(n.row[state.fy]))
+    .attr('stroke', (n) => COLOR[n.row[LABEL]]).attr('stroke-width', 1.5).attr('stroke-opacity', 0.8);
+  // 被選中的鄰居畫上黑圈
+  gRings.selectAll('circle').data(res.neighbors).join('circle')
+    .attr('cx', (n) => x(n.row[state.fx])).attr('cy', (n) => y(n.row[state.fy]))
+    .attr('r', 10).attr('fill', 'none').attr('stroke', '#111').attr('stroke-width', 1.6);
+
+  const qg = gQuery.selectAll('g').data([q]).join((enter) => {
+    const e = enter.append('g').style('cursor', 'grab');
+    e.append('circle').attr('r', 22).attr('fill', '#fff').attr('fill-opacity', 0.75).attr('stroke', '#111').attr('stroke-dasharray', '3 3');
+    e.append('use').attr('href', '#pg-q').attr('x', -14).attr('y', -17).attr('width', 28).attr('height', 33);
+    e.append('text').attr('y', -27).attr('text-anchor', 'middle').attr('class', 'qlabel').text('新企鵝？');
+    e.call(dragQuery);
+    return e;
+  });
+  qg.attr('transform', `translate(${x(q.x)},${y(q.y)})`);
+
+  document.getElementById('pred').innerHTML =
+    `<div class="pred-art" style="--c:${COLOR[res.label]}">${Penguins.art(res.label, 56)}</div>` +
+    `<div><div class="pred-label">模型猜這隻是</div>${NAME[res.label]}<br><small>${res.label}</small></div>`;
+  document.getElementById('votes').innerHTML = SPECIES.map((s) => {
+    const v = res.votes[s] || 0;
+    return `<div class="vote"><span>${NAME[s]}</span><div class="bar"><i style="width:${(v / state.k) * 100}%;background:${COLOR[s]}"></i></div><b>${v}</b></div>`;
+  }).join('') + `<p class="hint">最近的 ${state.k} 個鄰居投票，票數最多的品種就是預測結果。</p>`;
+
+  document.getElementById('accTrain').textContent = pct(ML.accuracy(model, rowsTrain, state.k));
+  document.getElementById('accTest').textContent = pct(ML.accuracy(model, rowsTest, state.k));
+  markWrong();
+  if (update.lastK !== state.k) { update.lastK = state.k; drawBoundary(); moveKMarker(); }
+}
+
+// 拖動新企鵝：subject 用像素座標，拖動時再換回資料單位
+const dragQuery = d3.drag()
+  .subject(() => ({ x: x(state.q.x), y: y(state.q.y) }))
+  .on('drag', (ev) => {
+    state.q = {
+      x: x.invert(Math.max(0, Math.min(IW, ev.x))),
+      y: y.invert(Math.max(0, Math.min(IH, ev.y))),
+    };
+    update();
+  })
+  .on('end', () => {
+    const r = ML.predictKNN(model, [state.q.x, state.q.y], state.k);
+    Logger.log('query_move', { x: +state.q.x.toFixed(2), y: +state.q.y.toFixed(2), k: state.k, pred: r.label });
+  });
+
+function pct(v) { return (v * 100).toFixed(1) + '%'; }
+
+// ---------- k 與準確率折線圖 ----------
+const KW = 900, KH = 240, KM = { l: 50, r: 120, t: 16, b: 40 };
+const kchart = d3.select('#kchart').attr('viewBox', `0 0 ${KW} ${KH}`);
+const kg = kchart.append('g').attr('transform', `translate(${KM.l},${KM.t})`);
+const kIW = KW - KM.l - KM.r, kIH = KH - KM.t - KM.b;
+const kx = d3.scaleLinear().domain([1, 25]).range([0, kIW]);
+let ky;
+
+function drawKChart() {
+  const pts = d3.range(1, 26).map((k) => ({
+    k, train: ML.accuracy(model, rowsTrain, k), test: ML.accuracy(model, rowsTest, k),
+  }));
+  const lo = Math.min(d3.min(pts, (p) => Math.min(p.train, p.test)), 0.9);
+  ky = d3.scaleLinear().domain([Math.floor(lo * 20) / 20, 1]).range([kIH, 0]);
+  kg.selectAll('*').remove();
+  kg.append('g').attr('class', 'axis').attr('transform', `translate(0,${kIH})`).call(d3.axisBottom(kx).ticks(12));
+  kg.append('g').attr('class', 'axis').call(d3.axisLeft(ky).ticks(5).tickFormat(d3.format('.0%')));
+  kg.append('text').attr('class', 'axis-label').attr('x', kIW / 2).attr('y', kIH + 34).attr('text-anchor', 'middle').text('k 值（鄰居數）');
+  kg.append('line').attr('class', 'kmark').attr('y1', 0).attr('y2', kIH);
+  const series = [
+    { key: 'train', name: '訓練集', color: '#7a7a7a', dash: '5 4' },
+    { key: 'test', name: '測試集', color: '#1f5fbf', dash: null },
+  ];
+  for (const s of series) {
+    kg.append('path').datum(pts)
+      .attr('fill', 'none').attr('stroke', s.color).attr('stroke-width', 2.2)
+      .attr('stroke-dasharray', s.dash)
+      .attr('d', d3.line().x((p) => kx(p.k)).y((p) => ky(p[s.key])));
+    const last = pts.at(-1);
+    kg.append('text').attr('x', kx(25) + 8).attr('y', ky(last[s.key]) + 4)
+      .attr('fill', s.color).attr('class', 'series-label').text(s.name);
+  }
+  moveKMarker();
+}
+
+function moveKMarker() {
+  kg.select('.kmark').attr('x1', kx(state.k)).attr('x2', kx(state.k));
+}
+
+window.addEventListener('resize', () => drawBoundary());
+
+// ---------- 啟動 ----------
+Logger.init('knn', (code) => {
+  document.getElementById('who').textContent = code;
+});
+d3.json(DATA_URL).then((data) => {
+  all = data;
+  split = ML.trainTestSplit(all, 0.3, 42);
+  drawSpeciesCards();
+  rebuild();
+}).catch(() => {
+  document.getElementById('plot').innerHTML = '<p class="error">資料載入失敗，請確認網路連線後重新整理。</p>';
+});
+</script>
+</body>
+</html>
