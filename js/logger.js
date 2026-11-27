@@ -5,6 +5,7 @@
   const CODE_KEY = 'ai-edu-code';
   const LOG_KEY = 'ai-edu-log';
   const OUTBOX_KEY = 'ai-edu-outbox'; // 還沒上傳成功的紀錄
+  const PREV_KEY = 'ai-edu-prev-code'; // 換學號前的舊學號
   const BATCH = 50;
   const cfg = global.AI_EDU_CONFIG || {};
   const remote = cfg.backend === 'supabase' && cfg.supabaseUrl && cfg.supabaseKey;
@@ -106,17 +107,31 @@
     else { el.textContent = '☁ 上傳中…'; el.style.color = ''; }
   }
 
-  // 代碼旁的「更換代碼」按鈕：同一台電腦換人使用、或輸入錯誤時用
+  // 首頁的位置（實驗室頁面都在 modules/ 底下）
+  const HOME = new URL('../index.html', location.href).href;
+
+  // 學號旁的「更換學號」按鈕：回首頁重新輸入（同一台電腦換人用、或打錯學號時）
   function addChangeButton() {
     const who = document.querySelector('.who');
     if (!who || document.getElementById('changeCode')) return;
     const btn = document.createElement('button');
     btn.id = 'changeCode';
     btn.className = 'ghost';
-    btn.textContent = '更換代碼';
-    btn.addEventListener('click', () => Logger.askCode(Logger.code));
+    btn.textContent = '更換學號';
+    btn.addEventListener('click', () => location.assign(HOME + '?switch=1&next=' + encodeURIComponent(currentPage())));
     const dl = document.getElementById('dl');
     dl ? who.insertBefore(btn, dl) : who.appendChild(btn);
+  }
+  function currentPage() {
+    return 'modules/' + location.pathname.split('/').pop();
+  }
+
+  // 學號整理：全形轉半形、去空白、英文轉大寫（避免 b1234 和 B1234 被當成兩個人）
+  function normalizeCode(s) {
+    return String(s || '')
+      .replace(/[！-～]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+      .replace(/\s+/g, '')
+      .toUpperCase();
   }
 
   if (remote) {
@@ -130,46 +145,30 @@
     module: null,
     events: load(LOG_KEY, []),
 
-    // 顯示匿名代碼輸入框；這台電腦輸入過則直接沿用（可按「更換代碼」重新輸入）
+    // 實驗室頁面呼叫：還沒輸入學號就先回首頁輸入，輸入完會自動回到這一頁
     init(moduleName, onReady) {
       this.module = moduleName;
-      this.onReady = onReady;
-      addChangeButton();
-      if (this.code) {
-        this.log('session_start');
-        onReady && onReady(this.code);
-        showSync();
+      if (!this.code) {
+        location.replace(HOME + '?next=' + encodeURIComponent(currentPage()));
         return;
       }
-      this.askCode();
+      addChangeButton();
+      const prev = load(PREV_KEY, null); // 剛從別的學號換過來的話，記下來方便追蹤
+      try { localStorage.removeItem(PREV_KEY); } catch (e) {}
+      this.log('session_start', prev && prev !== this.code ? { switched_from: prev } : {});
+      onReady && onReady(this.code);
+      showSync();
     },
 
-    askCode(oldCode) {
-      const overlay = document.createElement('div');
-      overlay.className = 'code-overlay';
-      overlay.innerHTML =
-        '<form class="code-box"><h2>請輸入你的匿名代碼</h2>' +
-        '<p>代碼由老師發放，只用來對應研究資料，不會記錄你的姓名。</p>' +
-        '<input name="code" autocomplete="off" required maxlength="32" placeholder="例如 A07" />' +
-        '<button type="submit">開始</button>' +
-        (oldCode ? ' <button type="button" class="ghost" data-cancel>取消</button>' : '') +
-        '</form>';
-      document.body.appendChild(overlay);
-      const form = overlay.querySelector('form');
-      form.code.focus();
-      form.querySelector('[data-cancel]')?.addEventListener('click', () => overlay.remove());
-      form.addEventListener('submit', (e) => {
-        e.preventDefault();
-        const code = form.code.value.trim();
-        if (!code) return;
-        if (oldCode && code !== oldCode) this.log('code_change', { to: code }); // 記在舊代碼名下
-        this.code = code;
-        save(CODE_KEY, this.code);
-        overlay.remove();
-        this.log('session_start');
-        this.onReady && this.onReady(this.code);
-        showSync();
-      });
+    normalizeCode,
+
+    // 首頁呼叫：設定學號
+    setCode(code) {
+      const c = normalizeCode(code);
+      if (this.code && this.code !== c) save(PREV_KEY, this.code);
+      this.code = c;
+      save(CODE_KEY, c);
+      return c;
     },
 
     log(action, detail) {
