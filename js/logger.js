@@ -106,6 +106,19 @@
     else { el.textContent = '☁ 上傳中…'; el.style.color = ''; }
   }
 
+  // 代碼旁的「更換代碼」按鈕：同一台電腦換人使用、或輸入錯誤時用
+  function addChangeButton() {
+    const who = document.querySelector('.who');
+    if (!who || document.getElementById('changeCode')) return;
+    const btn = document.createElement('button');
+    btn.id = 'changeCode';
+    btn.className = 'ghost';
+    btn.textContent = '更換代碼';
+    btn.addEventListener('click', () => Logger.askCode(Logger.code));
+    const dl = document.getElementById('dl');
+    dl ? who.insertBefore(btn, dl) : who.appendChild(btn);
+  }
+
   if (remote) {
     setInterval(() => flush(), 20000);
     global.addEventListener('online', () => flush());
@@ -117,32 +130,44 @@
     module: null,
     events: load(LOG_KEY, []),
 
-    // 顯示匿名代碼輸入框；已輸入過則直接開始
+    // 顯示匿名代碼輸入框；這台電腦輸入過則直接沿用（可按「更換代碼」重新輸入）
     init(moduleName, onReady) {
       this.module = moduleName;
+      this.onReady = onReady;
+      addChangeButton();
       if (this.code) {
         this.log('session_start');
         onReady && onReady(this.code);
         showSync();
         return;
       }
+      this.askCode();
+    },
+
+    askCode(oldCode) {
       const overlay = document.createElement('div');
       overlay.className = 'code-overlay';
       overlay.innerHTML =
         '<form class="code-box"><h2>請輸入你的匿名代碼</h2>' +
         '<p>代碼由老師發放，只用來對應研究資料，不會記錄你的姓名。</p>' +
         '<input name="code" autocomplete="off" required maxlength="32" placeholder="例如 A07" />' +
-        '<button type="submit">開始</button></form>';
+        '<button type="submit">開始</button>' +
+        (oldCode ? ' <button type="button" class="ghost" data-cancel>取消</button>' : '') +
+        '</form>';
       document.body.appendChild(overlay);
       const form = overlay.querySelector('form');
       form.code.focus();
+      form.querySelector('[data-cancel]')?.addEventListener('click', () => overlay.remove());
       form.addEventListener('submit', (e) => {
         e.preventDefault();
-        this.code = form.code.value.trim();
+        const code = form.code.value.trim();
+        if (!code) return;
+        if (oldCode && code !== oldCode) this.log('code_change', { to: code }); // 記在舊代碼名下
+        this.code = code;
         save(CODE_KEY, this.code);
         overlay.remove();
         this.log('session_start');
-        onReady && onReady(this.code);
+        this.onReady && this.onReady(this.code);
         showSync();
       });
     },
