@@ -1,0 +1,527 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>文本探勘實驗室</title>
+<link rel="stylesheet" href="../css/style.css?v=5" />
+<script src="../js/config.js?v=5"></script>
+<script src="../js/logger.js?v=5"></script>
+<style>
+  :root { --pos: #2a8a4a; --neg: #c0392b; }
+  .stats { display: flex; gap: 20px; flex-wrap: wrap; font-size: 14px; color: var(--muted); margin-bottom: 10px; }
+  .stats b { color: var(--ink); font-size: 18px; }
+  .samples { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .rv { border: 1px solid var(--line); border-left: 4px solid var(--c); border-radius: 0 8px 8px 0; padding: 6px 10px; font-size: 14px; background: #fff; }
+  .tag { display: inline-block; font-size: 12px; font-weight: 700; color: #fff; background: var(--c); border-radius: 4px; padding: 0 6px; margin-right: 6px; vertical-align: 1px; }
+  .alien .txt { letter-spacing: 1px; font-family: "Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols 2", system-ui, sans-serif; }
+  .reflect { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+  .reflect label { font-weight: 600; margin: 0 0 6px; }
+  .addrow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .addrow select, .addrow input { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+  .addrow select { width: auto; margin: 0; }
+  .addrow input { width: 150px; }
+  .addrow button { margin: 0; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip { background: #f1f5fc; color: var(--accent); border: 1px solid #cfdcf2; border-radius: 14px; padding: 2px 10px; font-size: 13px; margin: 0; cursor: pointer; }
+  .chip:hover { background: #e3ecfa; }
+  .chips-label { font-size: 12px; color: var(--muted); margin-top: 10px; }
+  .feats { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+  .feat { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.3fr) minmax(0, 1fr) 24px; gap: 12px; align-items: center; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+  .feat-name { font-weight: 700; font-size: 15px; word-break: break-all; }
+  .dist { font-size: 12px; color: var(--muted); }
+  .dist .row { display: grid; grid-template-columns: 34px 1fr 26px; gap: 6px; align-items: center; }
+  .dist .bar { height: 8px; }
+  .wcell { font-size: 12px; color: var(--muted); }
+  .wbar { position: relative; height: 12px; background: #efede7; border-radius: 6px; margin-top: 2px; }
+  .wbar::after { content: ''; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: #9a978e; }
+  .wbar i { position: absolute; top: 0; bottom: 0; border-radius: 6px; }
+  .wnum { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .x { background: none; color: var(--muted); padding: 0; margin: 0; font-size: 18px; line-height: 1; }
+  .x:hover { color: var(--neg); }
+  .empty-feats { color: var(--muted); font-size: 14px; border: 1px dashed var(--line); border-radius: 10px; padding: 14px; text-align: center; }
+  .trainrow { display: flex; gap: 12px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+  .trainrow button { margin: 0; }
+  .tip { border-left: 4px solid var(--accent); background: #f1f5fc; border-radius: 0 8px 8px 0; padding: 8px 12px; font-size: 14px; margin-top: 8px; }
+  .tip.warn { border-color: var(--neg); background: #fdf1f1; }
+  .tip.good { border-color: var(--pos); background: #eff8f2; }
+  .tip.empty { border-color: var(--line); background: #fbfaf7; color: var(--muted); }
+  .filter { display: flex; gap: 6px; margin-bottom: 8px; }
+  .filter button { margin: 0; }
+  .filter button.off { background: none; color: var(--accent); border: 1px solid var(--accent); }
+  .tablewrap { max-height: 420px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+  table.rt { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .rt th { position: sticky; top: 0; background: #fbfaf7; text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  .rt td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .rt tr { cursor: pointer; }
+  .rt tr:hover td { background: #f6f8fc; }
+  .rt tr.sel td { background: #e9f0fb; }
+  .rt td.c { white-space: nowrap; text-align: center; }
+  mark { background: #fff2a8; padding: 0 1px; border-radius: 2px; }
+  .ok { color: var(--pos); font-weight: 700; }
+  .ng { color: var(--neg); font-weight: 700; }
+  .explain { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 12px; background: #fbfaf7; }
+  .explain .eq { font-size: 15px; line-height: 2; }
+  .term { display: inline-block; border-radius: 6px; padding: 0 6px; margin: 0 2px; font-variant-numeric: tabular-nums; }
+  .term.p { background: #e3f3e8; color: var(--pos); }
+  .term.n { background: #fbe3e0; color: var(--neg); }
+  .term.b { background: #ecebe6; color: var(--ink); }
+  .verdict { font-size: 18px; font-weight: 700; margin-top: 4px; }
+  .alienbox { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  .alienbox button { margin: 0; }
+  .alien-demo { font-size: 14px; color: var(--muted); }
+  .badge { display: inline-block; background: #3b2a6b; color: #fff; font-size: 12px; border-radius: 4px; padding: 1px 8px; margin-left: 8px; vertical-align: 2px; }
+  .loading { position: fixed; inset: 0; background: rgba(246, 245, 241, .92); display: grid; place-items: center; z-index: 5; font-size: 16px; }
+  @media (max-width: 860px) {
+    .samples { grid-template-columns: 1fr; }
+    .feat { grid-template-columns: 1fr 24px; }
+    .feat .dist, .feat .wcell { grid-column: 1 / 2; }
+  }
+</style>
+</head>
+<body>
+<div class="loading" id="loading">正在載入評論資料……</div>
+
+<header class="top">
+  <div>
+    <div class="eyebrow">文本探勘 Text Mining · 情感分類</div>
+    <h1>文本探勘實驗室：電腦讀得懂評論嗎？<span class="badge" id="alienBadge" hidden>外星語言模式</span></h1>
+  </div>
+  <div class="who">學號 <b id="who">—</b> <button id="dl" class="ghost">下載紀錄</button></div>
+</header>
+
+<main class="layout" id="main">
+  <section class="card wide">
+    <h2>① 認識資料：手搖飲評論</h2>
+    <p class="hint intro-lead">這裡有 <span class="n-all">—</span> 則手搖飲店的評論，每一則都已經由人標記成<b style="color:var(--pos)">正評</b>或<b style="color:var(--neg)">負評</b>。我們把其中 <span class="n-train">—</span> 則當作<b>訓練資料</b>，讓模型從中找規律；另外 <span class="n-test">—</span> 則當作<b>測試資料</b>，用來檢查模型在沒看過的評論上表現如何。</p>
+    <div class="stats" id="stats"></div>
+    <div class="samples" id="samples"></div>
+    <button class="ghost" id="reshuffle" style="margin:10px 0 0">換一批評論</button>
+    <div class="reflect">
+      <label for="q1">💭 開始之前，先猜猜看：電腦要怎麼判斷一則評論是正評還是負評？</label>
+      <textarea id="q1" rows="2" placeholder="寫下你的想法，沒有標準答案"></textarea>
+      <button data-save="q1">儲存想法</button> <span class="hint" data-saved="q1"></span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>② 挑選特徵，訓練模型</h2>
+    <p class="hint" style="margin-top:0">模型自己不會讀評論。你要告訴它「看什麼」，也就是<b>特徵</b>：例如「評論裡有沒有出現『好喝』」。每個特徵只會檢查一件事：有，或沒有。</p>
+    <div class="addrow">
+      <select id="ftype">
+        <option value="has">評論包含</option>
+        <option value="end">評論結尾是</option>
+        <option value="len">字數多於</option>
+      </select>
+      <input id="fval" placeholder="例如：好喝" maxlength="10" />
+      <button id="addFeat">加入特徵</button>
+    </div>
+    <div class="chips-label" id="chipsLabel">常見的字（點一下就能加入）</div>
+    <div class="chips" id="chips1"></div>
+    <div class="chips-label">常見的詞</div>
+    <div class="chips" id="chips2"></div>
+    <div class="feats" id="feats"></div>
+    <div class="trainrow">
+      <button id="train" disabled>訓練模型</button>
+      <span class="hint" id="trainHint" style="margin:0">先加入至少 1 個特徵。</span>
+    </div>
+  </section>
+
+  <aside class="side">
+    <div class="card">
+      <h2>準確率</h2>
+      <div class="acc" style="margin-top:0;border-top:0;padding-top:0">
+        <div><span>訓練資料</span><b id="accTrain">—</b></div>
+        <div><span>測試資料</span><b id="accTest">—</b></div>
+      </div>
+      <p class="hint">全部都猜「正評」的準確率是 50%。比 50% 高越多，代表特徵越有用。</p>
+    </div>
+    <div class="card">
+      <h2>💡 助教提示</h2>
+      <div id="tips"><div class="tip empty">加入特徵、訓練模型後，這裡會依照你的結果出現說明。</div></div>
+    </div>
+  </aside>
+
+  <section class="card wide">
+    <h2>③ 逐則檢查：模型是怎麼算出答案的？</h2>
+    <p class="hint" style="margin-top:0">點表格裡任何一則測試評論，看看模型的分數是怎麼加出來的。<mark>黃色</mark>是符合特徵的地方。</p>
+    <div class="explain" id="explain"><span class="hint">訓練模型後，點一則評論。</span></div>
+    <div class="filter"><button id="fAll">全部</button><button id="fWrong" class="off">只看判斷錯誤的</button></div>
+    <div class="tablewrap"><table class="rt"><thead><tr><th>測試評論</th><th>人標的答案</th><th>模型的答案</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+    <div class="reflect">
+      <label for="q2">💭 模型判斷評論的方式，和你自己判斷的方式有什麼不同？</label>
+      <textarea id="q2" rows="2" placeholder="可以舉一則被判斷錯誤的評論當例子"></textarea>
+      <button data-save="q2">儲存想法</button> <span class="hint" data-saved="q2"></span>
+    </div>
+  </section>
+
+  <section class="card wide">
+    <h2>④ 自己寫一則評論試試看</h2>
+    <div class="addrow">
+      <input id="mine" placeholder="例如：珍珠很Q，但是太甜了" maxlength="80" style="flex:1;min-width:220px" />
+      <button id="tryMine" disabled>讓模型判斷</button>
+    </div>
+    <div class="explain" id="mineExplain" style="margin-top:10px"><span class="hint">先訓練模型，再寫一則評論。試試看寫一則能「騙過」模型的評論。</span></div>
+  </section>
+
+  <section class="card wide">
+    <h2>⑤ 外星語言挑戰</h2>
+    <div class="alienbox">
+      <button id="alienBtn">切換成外星語言</button>
+      <div class="alien-demo" id="alienDemo"></div>
+    </div>
+    <p class="hint">切換後，每一個字（包括標點符號）都會換成固定的兩個符號，例如「好」永遠變成同樣的兩個符號。你看不懂任何一則評論，但正評、負評的標記還在。試試看：只靠符號出現的次數挑特徵，能不能訓練出準確的模型？</p>
+    <div class="reflect">
+      <label for="q3">💭 在外星語言裡，你看不懂任何一個字，模型卻還是學得會。為什麼？</label>
+      <textarea id="q3" rows="2" placeholder="比較中文模式和外星語言模式的準確率"></textarea>
+      <button data-save="q3">儲存想法</button> <span class="hint" data-saved="q3"></span>
+    </div>
+  </section>
+
+  <section class="card wide">
+    <h2>任務</h2>
+    <ol class="tasks">
+      <li>只用一個特徵「包含『好喝』」訓練模型。到 ③ 找出被判斷錯誤的評論，它們有什麼共同點？</li>
+      <li>加入更多特徵，想辦法讓<b>測試資料</b>的準確率超過 80%。哪些特徵的權重最大？</li>
+      <li>在 ④ 寫一則人一看就知道是負評、模型卻判斷成正評的評論。為什麼騙得過模型？</li>
+      <li>切換成外星語言，重新挑特徵、訓練。準確率和中文模式比起來如何？</li>
+    </ol>
+    <label class="note-label" for="note">寫下你的觀察</label>
+    <textarea id="note" rows="4" placeholder="例如：只用「好喝」時，「不好喝」的評論會被判斷成正評，因為……"></textarea>
+    <button id="saveNote">儲存觀察</button> <span id="saved" class="hint"></span>
+  </section>
+</main>
+
+<footer class="foot">評論資料：由 AI（Claude）撰寫的模擬手搖飲評論，並非真實使用者評論，僅供教學使用。設計參考 Dong et al. (2025) 的 StoryQ 文本探勘課程。所有運算都在你的瀏覽器裡進行。</footer>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const pct = (v) => (v * 100).toFixed(1) + '%';
+const MAX_FEATS = 12;
+
+// 固定亂數種子：每個學生拿到一樣的訓練／測試分組，結果才能比較
+function rng(seed) {
+  return () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+function shuffle(arr, r) { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+let all = [], train = [], test = [];
+let feats = [], model = null, alien = false, alienMap = {}, filterWrong = false, selIdx = null;
+let nextId = 1, lastAcc = { zh: null, alien: null }, tipIds = new Set();
+
+// ---------- 外星語言：每個字對應固定的兩個符號 ----------
+const SYMBOLS = [...'★☆◆◇■□▲△▼▽●○◐◑◒◓◎◉◈▣▤▥▦▧▨▩♠♣♤♧♡♢✦✧✚✖⊕⊗⊙⊛'];
+function buildAlien() {
+  const chars = [...new Set(all.map((d) => d.t).join(''))].sort();
+  const pairs = [];
+  for (const a of SYMBOLS) for (const b of SYMBOLS) pairs.push(a + b);
+  const mixed = shuffle(pairs, rng(2025));
+  chars.forEach((c, i) => (alienMap[c] = mixed[i]));
+}
+function show(s) { return alien ? [...s].map((c) => alienMap[c] || c).join('') : s; }
+
+// ---------- 特徵 ----------
+function featLabel(f) {
+  if (f.type === 'len') return `字數多於 ${f.v}`;
+  const v = esc(show(f.v));
+  return f.type === 'end' ? `結尾是「<span class="txt">${v}</span>」` : `包含「<span class="txt">${v}</span>」`;
+}
+function featPlain(f) { return f.type === 'len' ? `字數多於${f.v}` : (f.type === 'end' ? '結尾是' : '包含') + `「${f.v}」`; }
+function hit(f, t) {
+  if (f.type === 'has') return t.includes(f.v);
+  if (f.type === 'end') return t.endsWith(f.v);
+  return [...t].length > f.v;
+}
+function countIn(f, set) {
+  let p = 0, n = 0;
+  for (const d of set) if (hit(f, d.t)) d.y ? p++ : n++;
+  return { p, n };
+}
+
+function addFeature(type, raw, via) {
+  let v = type === 'len' ? parseInt(raw, 10) : String(raw || '').trim();
+  if (type === 'len' ? !(v > 0 && v < 200) : !v) return;
+  if (feats.length >= MAX_FEATS) { tip('max', `最多 ${MAX_FEATS} 個特徵。先移除一些再加入。`, 'warn', true); return; }
+  if (feats.some((f) => f.type === type && f.v === v)) return;
+  const f = { id: nextId++, type, v };
+  feats.push(f);
+  model = null;
+  Logger.log('feature_add', { feature: featPlain(f), via, alien });
+  coachFeature(f);
+  renderFeats();
+  renderResults();
+}
+function removeFeature(id) {
+  const f = feats.find((x) => x.id === id);
+  feats = feats.filter((x) => x.id !== id);
+  model = null;
+  Logger.log('feature_remove', { feature: featPlain(f), alien });
+  renderFeats();
+  renderResults();
+}
+
+// ---------- 邏輯迴歸（在瀏覽器裡訓練） ----------
+function vec(t) { return feats.map((f) => (hit(f, t) ? 1 : 0)); }
+function score(m, x) { let z = m.b; for (let i = 0; i < x.length; i++) z += m.w[i] * x[i]; return z; }
+const sigmoid = (z) => 1 / (1 + Math.exp(-z));
+function fit() {
+  const X = train.map((d) => vec(d.t)), Y = train.map((d) => d.y);
+  const k = feats.length, w = new Array(k).fill(0);
+  let b = 0;
+  const lr = 0.5, l2 = 0.002;
+  for (let it = 0; it < 800; it++) {
+    const gw = new Array(k).fill(0);
+    let gb = 0;
+    for (let i = 0; i < X.length; i++) {
+      const e = sigmoid(score({ w, b }, X[i])) - Y[i];
+      gb += e;
+      for (let j = 0; j < k; j++) gw[j] += e * X[i][j];
+    }
+    for (let j = 0; j < k; j++) w[j] -= lr * (gw[j] / X.length + l2 * w[j]);
+    b -= lr * (gb / X.length);
+  }
+  return { w, b, feats: feats.slice() };
+}
+function predict(m, t) { const z = score(m, vec(t)); return { z, p: sigmoid(z), y: z >= 0 ? 1 : 0 }; }
+function accuracy(m, set) { return set.filter((d) => predict(m, d.t).y === d.y).length / set.length; }
+
+// ---------- 畫面 ----------
+function renderStats() {
+  const tp = train.filter((d) => d.y).length, sp = test.filter((d) => d.y).length;
+  document.querySelector('.n-all').textContent = all.length;
+  document.querySelector('.n-train').textContent = train.length;
+  document.querySelector('.n-test').textContent = test.length;
+  $('stats').innerHTML =`<span>訓練資料 <b>${train.length}</b> 則（正評 ${tp}、負評 ${train.length - tp}）</span><span>測試資料 <b>${test.length}</b> 則（正評 ${sp}、負評 ${test.length - sp}）</span>`;
+}
+let sampleSeed = 1;
+function renderSamples() {
+  const pick = shuffle(train, rng(sampleSeed)).slice(0, 8);
+  $('samples').innerHTML = pick.map((d) => `<div class="rv" style="--c:${d.y ? 'var(--pos)' : 'var(--neg)'}"><span class="tag">${d.y ? '正評' : '負評'}</span><span class="txt">${esc(show(d.t))}</span></div>`).join('');
+}
+
+// 常見的字和詞（依訓練資料出現的則數），讓學生點選；不按「有多能區分正負評」排序，避免直接給答案
+function renderChips() {
+  const skip = /[，。！？、「」～~\s]/;
+  const c1 = {}, c2 = {};
+  for (const d of train) {
+    const cs = [...d.t];
+    new Set(cs.filter((c) => !skip.test(c))).forEach((c) => (c1[c] = (c1[c] || 0) + 1));
+    const bi = new Set();
+    for (let i = 0; i < cs.length - 1; i++) if (!skip.test(cs[i]) && !skip.test(cs[i + 1])) bi.add(cs[i] + cs[i + 1]);
+    bi.forEach((g) => (c2[g] = (c2[g] || 0) + 1));
+  }
+  const top = (o, n) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, n).map((e) => e[0]);
+  const w1 = top(c1, 18).concat(['！']), w2 = top(c2, 30);
+  const chip = (w) => `<button class="chip txt" data-w="${esc(w)}">${esc(show(w))}</button>`;
+  $('chips1').innerHTML = w1.map(chip).join('');
+  $('chips2').innerHTML = w2.map(chip).join('');
+  $('chipsLabel').textContent = alien ? '常見的符號（點一下就能加入；每個字是兩個符號）' : '常見的字（點一下就能加入）';
+}
+
+function renderFeats() {
+  if (!feats.length) {
+    $('feats').innerHTML = '<div class="empty-feats">還沒有特徵。從上面輸入，或點一個常見的字詞加入。</div>';
+  } else {
+    const maxW = model ? Math.max(1, ...model.w.map(Math.abs)) : 1;
+    $('feats').innerHTML = feats.map((f, i) => {
+      const { p, n } = countIn(f, train), mx = Math.max(1, p, n);
+      const w = model ? model.w[i] : null;
+      const wb = w == null ? '' : `<i style="background:${w >= 0 ? 'var(--pos)' : 'var(--neg)'};${w >= 0 ? 'left:50%' : 'right:50%'};width:${(Math.abs(w) / maxW) * 50}%"></i>`;
+      return `<div class="feat">
+        <div class="feat-name">${featLabel(f)}</div>
+        <div class="dist">
+          <div class="row"><span>正評</span><div class="bar"><i style="width:${(p / mx) * 100}%;background:var(--pos)"></i></div><b>${p}</b></div>
+          <div class="row"><span>負評</span><div class="bar"><i style="width:${(n / mx) * 100}%;background:var(--neg)"></i></div><b>${n}</b></div>
+        </div>
+        <div class="wcell">權重 <span class="wnum" style="color:${w == null ? 'inherit' : w >= 0 ? 'var(--pos)' : 'var(--neg)'}">${w == null ? '尚未訓練' : (w >= 0 ? '+' : '') + w.toFixed(2)}</span><div class="wbar">${wb}</div></div>
+        <button class="x" title="移除" data-rm="${f.id}">×</button>
+      </div>`;
+    }).join('') + '<p class="hint" style="margin:4px 0 0">長條是這個特徵在<b>訓練資料</b>的正評、負評中各出現幾則。權重<span style="color:var(--pos)">正的</span>會把分數往正評推，<span style="color:var(--neg)">負的</span>往負評推。</p>';
+  }
+  $('train').disabled = !feats.length;
+  $('trainHint').textContent = !feats.length ? '先加入至少 1 個特徵。' : model ? '特徵改變後要重新訓練。' : `目前有 ${feats.length} 個特徵，按下去開始訓練。`;
+}
+
+function highlight(t) {
+  // 在原文上標出符合「包含」特徵的位置，再轉成外星語言顯示
+  const chars = [...t], on = new Array(chars.length).fill(false);
+  for (const f of (model ? model.feats : feats)) {
+    if (f.type === 'len') continue;
+    const v = [...f.v];
+    if (f.type === 'end') { if (t.endsWith(f.v)) for (let i = chars.length - v.length; i < chars.length; i++) on[i] = true; continue; }
+    for (let i = 0; i + v.length <= chars.length; i++) if (chars.slice(i, i + v.length).join('') === f.v) for (let j = 0; j < v.length; j++) on[i + j] = true;
+  }
+  let out = '', open = false;
+  chars.forEach((c, i) => {
+    if (on[i] && !open) { out += '<mark>'; open = true; }
+    if (!on[i] && open) { out += '</mark>'; open = false; }
+    out += esc(show(c));
+  });
+  return out + (open ? '</mark>' : '');
+}
+
+function renderResults() {
+  $('tryMine').disabled = !model;
+  if (!model) {
+    $('accTrain').textContent = '—'; $('accTest').textContent = '—';
+    $('rows').innerHTML = '';
+    $('explain').innerHTML = '<span class="hint">訓練模型後，點一則評論。</span>';
+    return;
+  }
+  $('accTrain').textContent = pct(accuracy(model, train));
+  $('accTest').textContent = pct(accuracy(model, test));
+  const rows = test.map((d, i) => ({ d, i, r: predict(model, d.t) })).filter((o) => !filterWrong || o.r.y !== o.d.y);
+  $('rows').innerHTML = rows.map(({ d, i, r }) => `<tr data-i="${i}" class="${i === selIdx ? 'sel' : ''}">
+    <td class="txt">${highlight(d.t)}</td>
+    <td class="c" style="color:${d.y ? 'var(--pos)' : 'var(--neg)'}">${d.y ? '正評' : '負評'}</td>
+    <td class="c" style="color:${r.y ? 'var(--pos)' : 'var(--neg)'}">${r.y ? '正評' : '負評'}</td>
+    <td class="c">${r.y === d.y ? '<span class="ok">✓</span>' : '<span class="ng">✗</span>'}</td></tr>`).join('') ||
+    '<tr><td colspan="4" class="hint" style="text-align:center">沒有判斷錯誤的評論！</td></tr>';
+}
+
+// 把分數拆成「起始分數 + 每個特徵的權重」，讓學生看到判斷完全是加減法
+function explainHTML(t, truth) {
+  const r = predict(model, t), x = vec(t);
+  const terms = [`<span class="term b">起始分數 ${model.b.toFixed(2)}</span>`];
+  model.feats.forEach((f, i) => { if (x[i]) terms.push(`<span class="term ${model.w[i] >= 0 ? 'p' : 'n'}">${featLabel(f)} ${model.w[i] >= 0 ? '+' : ''}${model.w[i].toFixed(2)}</span>`); });
+  const none = terms.length === 1 ? '<div class="hint">這則評論不符合任何一個特徵，所以分數只有起始分數。</div>' : '';
+  let v = `<div class="verdict">總分 ${r.z.toFixed(2)} → 正評機率 ${Math.round(r.p * 100)}% → 判斷為 <span style="color:${r.y ? 'var(--pos)' : 'var(--neg)'}">${r.y ? '正評' : '負評'}</span>`;
+  if (truth != null) v += r.y === truth ? '　<span class="ok">✓ 正確</span>' : `　<span class="ng">✗ 錯誤（人標的是${truth ? '正評' : '負評'}）</span>`;
+  v += '</div>';
+  return `<div class="txt" style="font-size:16px;margin-bottom:6px">${highlight(t)}</div><div class="eq">${terms.join(' + ')}</div>${none}${v}<div class="hint">總分大於 0 就判斷為正評，小於 0 就判斷為負評。模型只做加法，不會看字的意思，也不會看字的順序。</div>`;
+}
+
+// ---------- 助教提示（規則式；用「資料」的語言描述，避免把模型說成會思考） ----------
+function tip(id, html, kind = '', repeat = false) {
+  if (!repeat && tipIds.has(id)) return;
+  tipIds.add(id);
+  const box = $('tips');
+  box.querySelector('.empty')?.remove();
+  const el = document.createElement('div');
+  el.className = 'tip ' + kind;
+  el.innerHTML = html;
+  box.prepend(el);
+  while (box.children.length > 5) box.lastChild.remove();
+  Logger.log('coach_tip', { id });
+}
+function coachFeature(f) {
+  const { p, n } = countIn(f, train), name = featLabel(f);
+  if (p + n === 0) return tip('zero-' + f.id, `訓練資料裡沒有任何一則評論符合 ${name}，這個特徵不會影響結果。`, 'warn', true);
+  if (Math.abs(p - n) <= Math.max(2, (p + n) * 0.15)) tip('flat-' + f.id, `${name} 在正評出現 ${p} 次、負評 ${n} 次，次數差不多，對區分正負評幫助不大。`, '', true);
+  // 否定詞陷阱：偏正評的詞，前面加上否定詞後出現在負評裡
+  if (f.type === 'has' && p > n) {
+    const negs = train.filter((d) => !d.y && ['不', '沒有', '沒有很', '不會'].some((pre) => d.t.includes(pre + f.v)));
+    if (negs.length) tip('negation-' + f.id, `注意：有 ${negs.length} 則<b>負評</b>也包含「<span class="txt">${esc(show(f.v))}</span>」，例如「<span class="txt">${esc(show(negs[0].t))}</span>」。這個特徵只檢查這幾個字有沒有出現，${alien ? '前面多了別的符號' : '前面多了「不」'}也一樣算符合。`, 'warn', true);
+  }
+}
+function coachTrain(accTr, accTe) {
+  if (feats.length === 1) tip('one', `只用一個特徵，測試準確率是 ${pct(accTe)}。到 ③ 看看被判斷錯誤的評論，再想想還能加入什麼特徵。`);
+  if (accTr - accTe > 0.1) tip('gap', `訓練資料準確率（${pct(accTr)}）比測試資料（${pct(accTe)}）高了 ${((accTr - accTe) * 100).toFixed(0)} 個百分點：有些特徵只對訓練資料裡的少數幾則評論有效，換成新評論就不管用了。`, 'warn');
+  if (accTe >= 0.8) tip('good80', `測試準確率達到 ${pct(accTe)}！看看權重最大的是哪幾個特徵：它們在正評和負評的出現次數差最多。`, 'good');
+  if (lastAcc.zh != null && lastAcc.alien != null) {
+    tip('alien-compare', `比較：中文模式最近一次測試準確率 ${pct(lastAcc.zh)}，外星語言模式 ${pct(lastAcc.alien)}。模型在兩種模式下做的事完全一樣：計算符號有沒有出現、乘上權重、加總。它從來沒有用到字的意思。`, 'good');
+  }
+}
+
+// ---------- 事件 ----------
+$('addFeat').addEventListener('click', () => { addFeature($('ftype').value, $('fval').value, 'typed'); $('fval').value = ''; });
+$('fval').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('addFeat').click(); });
+$('ftype').addEventListener('change', () => { $('fval').placeholder = { has: '例如：好喝', end: '例如：！', len: '例如：20' }[$('ftype').value]; });
+document.addEventListener('click', (e) => {
+  const chipEl = e.target.closest('.chip');
+  if (chipEl) addFeature('has', chipEl.dataset.w, 'chip');
+  const rm = e.target.closest('[data-rm]');
+  if (rm) removeFeature(+rm.dataset.rm);
+  const row = e.target.closest('#rows tr[data-i]');
+  if (row && model) {
+    selIdx = +row.dataset.i;
+    const d = test[selIdx], r = predict(model, d.t);
+    $('explain').innerHTML = explainHTML(d.t, d.y);
+    document.querySelectorAll('#rows tr').forEach((tr) => tr.classList.toggle('sel', +tr.dataset.i === selIdx));
+    Logger.log('inspect', { review: d.t, truth: d.y, pred: r.y, alien });
+  }
+  const sv = e.target.closest('[data-save]');
+  if (sv) {
+    const q = sv.dataset.save, text = $(q).value.trim();
+    if (!text) return;
+    Logger.log('reflection', { q, text, features: feats.map(featPlain), alien });
+    const s = document.querySelector(`[data-saved="${q}"]`);
+    s.textContent = '已儲存';
+    setTimeout(() => (s.textContent = ''), 2000);
+  }
+});
+$('train').addEventListener('click', () => {
+  model = fit();
+  selIdx = null;
+  const accTr = accuracy(model, train), accTe = accuracy(model, test);
+  lastAcc[alien ? 'alien' : 'zh'] = accTe;
+  Logger.log('train', { alien, features: model.feats.map((f, i) => ({ f: featPlain(f), w: +model.w[i].toFixed(3) })), bias: +model.b.toFixed(3), trainAcc: +accTr.toFixed(4), testAcc: +accTe.toFixed(4) });
+  renderFeats();
+  renderResults();
+  coachTrain(accTr, accTe);
+});
+$('fAll').addEventListener('click', () => { filterWrong = false; $('fAll').classList.remove('off'); $('fWrong').classList.add('off'); renderResults(); });
+$('fWrong').addEventListener('click', () => { filterWrong = true; $('fWrong').classList.remove('off'); $('fAll').classList.add('off'); renderResults(); });
+$('tryMine').addEventListener('click', () => {
+  const t = $('mine').value.trim();
+  if (!t || !model) return;
+  $('mineExplain').innerHTML = explainHTML(t, null);
+  const r = predict(model, t);
+  Logger.log('try_text', { text: t, pred: r.y, prob: +r.p.toFixed(3), alien });
+});
+$('mine').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('tryMine').click(); });
+$('reshuffle').addEventListener('click', () => { sampleSeed++; renderSamples(); });
+$('alienBtn').addEventListener('click', () => {
+  alien = !alien;
+  feats = []; model = null; selIdx = null;
+  document.body.classList.toggle('alien', alien);
+  $('alienBadge').hidden = !alien;
+  $('alienBtn').textContent = alien ? '切換回中文' : '切換成外星語言';
+  // 外星語言模式下看不懂字，只能點常見符號，或用「字數」當特徵
+  $('ftype').value = alien ? 'len' : 'has';
+  $('ftype').querySelectorAll('option').forEach((o) => (o.disabled = alien && o.value !== 'len'));
+  $('fval').placeholder = alien ? '例如：20' : '例如：好喝';
+  Logger.log('alien_toggle', { on: alien });
+  renderAll();
+  if (alien) tip('alien-on', '現在是外星語言模式：特徵已經清空。你看不懂任何評論，只能從上面的常見符號裡挑，再看它們在正評、負評各出現幾次。', '', true);
+});
+$('dl').addEventListener('click', () => Logger.download());
+$('saveNote').addEventListener('click', () => {
+  const text = $('note').value.trim();
+  if (!text) return;
+  Logger.log('note_submit', { text, features: feats.map(featPlain), alien });
+  $('saved').textContent = '已儲存';
+  setTimeout(() => ($('saved').textContent = ''), 2000);
+});
+
+function renderAll() {
+  renderStats(); renderSamples(); renderChips(); renderFeats(); renderResults();
+  $('explain').innerHTML = '<span class="hint">訓練模型後，點一則評論。</span>';
+  $('mineExplain').innerHTML = '<span class="hint">先訓練模型，再寫一則評論。試試看寫一則能「騙過」模型的評論。</span>';
+  // 範例刻意用和情感無關的詞，避免洩漏「好喝」之類關鍵字的對應符號
+  $('alienDemo').innerHTML = `例如「珍珠」→ <span class="txt">${esc([...'珍珠'].map((c) => alienMap[c]).join(''))}</span>`;
+}
+
+// ---------- 啟動 ----------
+Logger.init('text', (code) => { $('who').textContent = code; });
+(async () => {
+  try {
+    const [pos, neg] = await Promise.all(['../data/text-reviews-pos.txt?v=5', '../data/text-reviews-neg.txt?v=5'].map((u) => fetch(u).then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); })));
+    const lines = (s) => s.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+    const P = shuffle(lines(pos), rng(7)), N = shuffle(lines(neg), rng(8));
+    // 每一類各取 3/4 當訓練資料，正負評比例相同
+    const cut = (a) => Math.round(a.length * 0.75);
+    train = shuffle([...P.slice(0, cut(P)).map((t) => ({ t, y: 1 })), ...N.slice(0, cut(N)).map((t) => ({ t, y: 0 }))], rng(9));
+    test = shuffle([...P.slice(cut(P)).map((t) => ({ t, y: 1 })), ...N.slice(cut(N)).map((t) => ({ t, y: 0 }))], rng(10));
+    all = train.concat(test);
+    buildAlien();
+    renderAll();
+    $('loading').remove();
+  } catch (e) {
+    $('loading').innerHTML = '<p class="error">評論資料載入失敗，請重新整理。<br><small>' + esc(e.message) + '</small></p>';
+  }
+})();
+</script>
+</body>
+</html>

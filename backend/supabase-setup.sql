@@ -7,10 +7,14 @@ create table if not exists public.events (
   received_at timestamptz not null default now(),      -- 伺服器收到的時間
   client_time timestamptz,                             -- 學生電腦上發生的時間
   code        text not null check (char_length(code) between 1 and 32),   -- 匿名代碼
-  module      text not null check (module in ('knn', 'cifar')),
+  module      text not null,
   action      text not null check (char_length(action) between 1 and 64),
   detail      jsonb not null default '{}'::jsonb check (pg_column_size(detail) < 16000)
 );
+
+-- 允許的模組（新增模組時改這裡，再重新執行整個檔案）
+alter table public.events drop constraint if exists events_module_check;
+alter table public.events add constraint events_module_check check (module in ('knn', 'cifar', 'text'));
 
 create index if not exists events_code_idx on public.events (code);
 create index if not exists events_module_action_idx on public.events (module, action);
